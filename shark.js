@@ -56,9 +56,9 @@ export class Shark{
     const l=this.path[this.path.length-1];if(!l){this.path.push({x:s.x,z:s.z,d:0})}else{const m=Math.hypot(s.x-l.x,s.z-l.z);if(m>.35){this.len=l.d+m;this.path.push({x:s.x,z:s.z,d:this.len});if(this.path.length>600)this.path.splice(0,200)}}
     if(this.t<4)return null;
     let ev=null;if(!this.on){this.on=true;ev='warn'}
-    const pace=13.6+3.4*Math.min(1,(this.t-4)/90)+Math.max(0,this.gap-4.5)*.32;this.next-=dt;if(this.next<=0){this.surge=1.5;this.next=8+Math.random()*5}this.surge-=dt;   // it gets faster through the run, swims harder the further back it is, and lunges now and then
+    const pace=(13.6+3.4*Math.min(1,(this.t-4)/90)+Math.max(0,this.gap-4.5)*.32)*.9;this.next-=dt;if(this.next<=0){this.surge=1.5;this.next=8+Math.random()*5}this.surge-=dt;   // it gets faster through the run, swims harder the further back it is, and lunges now and then
     const speed=s.mode==='wipe'?0:s.mode==='air'?Math.hypot(s.vx,s.vz):s.v,safe=s.mode==='ride'||s.mode==='slide';
-    let want=pace+(this.surge>0?2.5:0);if(s.mode==='wipe')want=6;
+    let want=pace+(this.surge>0?2.25:0);if(s.mode==='wipe')want=6;
     this.v+=(want-this.v)*(1-Math.exp(-2.5*dt));this.gap+=(speed-this.v)*dt;
     if(this.gap>FAR)this.gap=FAR;                                                                      // it never drops out of the chase
     if(!safe)this.gap=Math.max(this.gap,s.mode==='wipe'?5:2.2);                                        // out of reach in the air and on the ceiling; it circles a fallen surfer

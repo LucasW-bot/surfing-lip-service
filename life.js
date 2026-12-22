@@ -10,7 +10,7 @@ export class Others{
   async load(){for(const o of this.list){o.sf=await loadSurfer(o.look);o.group.add(o.sf.root)}}
   reset(){this.list.forEach((o,i)=>{o.on=false;o.wait=4+i*9;o.group.visible=false})}
   // returns 'hit', 'jump' or 'close' when something happens with the player
-  step(dt,s,inTube){let event=null;
+  step(dt,s,inTube,clearZ){let event=null;
     for(const o of this.list){if(!o.sf)continue;
       if(!o.on){o.wait-=dt;const w=s.w;
         const taken=this.list.some(q=>q!==o&&q.on&&q.w===w&&Math.abs(q.x-s.x-s.dir*85)<25);
@@ -19,7 +19,7 @@ export class Others{
       o.t+=dt;const H=size(o.w,o.x),W=FACE*H;
       if(o.down>0){o.down-=dt;o.v*=Math.exp(-1.5*dt);if(o.down<=0){o.on=false;o.wait=8+Math.random()*8;o.group.visible=false;continue}}
       const pu=o.u;o.u=clamp(.42+.24*Math.sin(o.t*.9+o.seed)+.06*Math.sin(o.t*2.3),.1,.8);
-      o.x+=o.dir*o.v*dt;o.z=o.w.z+W*(1-o.u);o.y=height(o.w,o.x,o.z)+chop(o.x,o.z,uni.time.value)+.04;
+      o.x+=o.dir*o.v*dt;o.z=o.w.z+W*(1-o.u);if(o.w===s.w)o.z=clearZ(o.x,o.z);o.y=height(o.w,o.x,o.z)+chop(o.x,o.z,uni.time.value)+.04;
       o.climb=lerp(o.climb||0,(o.u-pu)*W/Math.max(dt,.001),.15);
       const gap=(o.x-s.x)*s.dir;
       if(gap<-45||gap>170||Math.abs(o.w.i-s.w.i)>1){o.on=false;o.wait=5+Math.random()*9;o.group.visible=false;continue}

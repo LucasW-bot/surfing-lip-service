@@ -87,7 +87,7 @@ export class Sound{
   // called every frame with what the game is doing
   update(q){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,set=(p,v,k=.12)=>p.setTargetAtTime(v,t,k),under=q.under,air=q.air;
     set(this.bed.g.gain,.20);set(this.roar.g.gain,(q.on?.16+.05*q.H:.2)*q.near*(air?.55:1));set(this.roar.b.frequency,170+q.near*150+q.H*14);
-    set(this.hiss.g.gain,q.ride?Math.min(.30,.012*q.v*(.18+Math.abs(q.turn)*.45)):q.slide?.26:0,.05);set(this.hiss.b.frequency,q.slide?1500:2600);
+    set(this.hiss.g.gain,q.scrape>.3?.30:q.ride?Math.min(.30,.012*q.v*(.18+Math.abs(q.turn)*.45)):q.slide?.26:0,.05);set(this.hiss.b.frequency,q.scrape>.3?1900:q.slide?1500:2600);
     set(this.wind.g.gain,q.on?Math.min(.4,(air?.15:.02)+q.v*q.v*.00035):.02);set(this.wind.b.frequency,320+q.v*26+(air?250:0));set(this.tube.g.gain,q.barrel?.9:0,.2);
     set(this.tone.frequency,under?320:q.barrel?1500:16000,under?.05:.18);this.heat=q.combo;
     this.schedule(t+(document.hidden?1.2:.22))}
