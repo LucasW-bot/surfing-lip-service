@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lip Service</title>
-<meta name="claude:search" content="Lip Service is a 3D surfing trick game at sunset. Ride in any direction, paddle over incoming waves of different sizes, launch off the lip, dodge other surfers, spin, flip, grab and ride barrels for combo points in a two minute run, with a camera you can turn. Arcade surf game with keyboard, mouse and touch controls.">
+<meta name="claude:search" content="Lip Service is a 3D surfing trick game at sunset. Ride in any direction, paddle over incoming waves of different sizes, launch off the lip, dodge other surfers, spin, flip, grab ride barrels upside down for combo points in a two minute run, with a camera you can turn. Arcade surf game with keyboard, mouse and touch controls.">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#3a2c40;font:600 16px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{display:block;cursor:grab}canvas:active{cursor:grabbing}
@@ -12,25 +12,31 @@ canvas{display:block;cursor:grab}canvas:active{cursor:grabbing}
 #msg{top:16%;width:100%;text-align:center;font-size:26px;white-space:pre-line}
 #bal{position:fixed;bottom:150px;left:50%;margin-left:-100px;width:200px;height:10px;background:#0006;border-radius:5px;display:none}
 #dot{position:absolute;top:-3px;width:16px;height:16px;border-radius:8px;background:#fff;margin-left:-8px}
-#menu{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;background:linear-gradient(#0000 20%,#120c1cd9);overflow:auto}
+#menu{position:fixed;inset:0;display:flex;align-items:safe flex-end;justify-content:center;background:linear-gradient(#0000 20%,#120c1cd9);overflow:auto}
 #card{max-width:560px;margin:16px 16px 28px;text-align:center;line-height:1.5;font-weight:500}
 h1{margin:0;font-size:50px;font-style:italic;color:#ffd7a0;text-shadow:0 2px 14px #000a}
 #go{font:700 20px system-ui;padding:12px 34px;border:0;border-radius:30px;background:#e2552b;color:#fff;cursor:pointer}
 #go:disabled{opacity:.5}
+details{margin:0 0 14px;font-size:15px;line-height:1.4}details p{margin:8px 0}details[open]{background:#120c1ccc;border-radius:14px;padding:8px 14px}summary{cursor:pointer;font-weight:700;padding:4px;list-style-position:inside}#info p{margin:6px 0 10px}
+#pick{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin:0 0 14px}#pick span{display:inline-flex;gap:6px}
+#pick button{font:600 15px system-ui;padding:9px 16px;border:2px solid #fff6;border-radius:20px;background:#120c1c80;color:#fff;cursor:pointer}#pick button[aria-pressed=true]{background:#ffd7a0;border-color:#ffd7a0;color:#2a1a24}
 #pad{position:fixed;bottom:12px;left:0;right:0;display:none;justify-content:space-between;align-items:flex-end;padding:0 8px;pointer-events:none}
 @media(pointer:coarse){#pad.on{display:flex}#bal{bottom:190px}}
 #pad div{display:grid;gap:5px;pointer-events:auto}#dirs{grid-template-columns:repeat(3,50px)}#acts{grid-template-columns:repeat(2,58px)}
 #pad button{height:50px;border:0;border-radius:14px;background:#120c1c99;color:#fff;font:700 14px system-ui;touch-action:none}
 #aud{position:fixed;top:56px;right:12px;display:flex;gap:6px;z-index:2}
 #aud button{font:600 13px system-ui;padding:7px 11px;border:0;border-radius:16px;background:#120c1c80;color:#fff;cursor:pointer}#aud button[aria-pressed=false]{opacity:.6}
-@media(max-width:560px){#combo{top:96px}}
+@media(max-width:560px){details{font-size:14px}#card{margin-top:96px}#combo{top:96px}}
 </style></head><body>
 <div class="hud" id="score">0</div><div class="hud" id="time">120</div><div class="hud" id="combo"></div><div class="hud" id="msg"></div>
 <div id="bal"><div id="dot"></div></div>
-<div id="menu"><div id="card"><h1>Lip Service</h1><div id="info">
-<p><b>Ride:</b> arrows or WASD steer her any way you push: along the wave, up the face, or out to the open water. Charge up the face to launch. Space hops anywhere. Hold <b>Shift</b> to lie down and paddle over the waves to find bigger ones. Bigger waves score more. Steer around other surfers, or jump them for points.</p>
-<p><b>In the air:</b> ← → spin · ↑ ↓ flip · Z grab · X board flip. Let go before you land and she straightens out.</p>
-<p><b>Camera:</b> drag to turn it, scroll to zoom, Q and E to pivot, C to reset. <b>M</b> mutes the music, <b>N</b> the sounds.</p></div>
+<div id="menu"><div id="card"><h1>Lip Service</h1><div id="info"><p>Find the biggest wave, get in the barrel and don't let gravity win.</p></div>
+<details><summary>How to play</summary>
+<p><b>Ride:</b> arrows or WASD steer any way you push. Charge up the face to launch, Space hops. Hold <b>Shift</b> to paddle over waves and find bigger ones, which score more. Hold <b>Z</b> to hang ten, tap <b>X</b> to spin the board. Dodge other surfers, or jump them.</p>
+<p><b>In a barrel:</b> keep pushing ↑ up the face to ride onto the ceiling. ↑ carries on round for a full loop, ↓ comes back, let go to cruise upside down, Space drops off.</p>
+<p><b>In the air:</b> ← → spin · ↑ ↓ flip · X board flip · hold Z to grab, then tap ↑ nose, ↓ tail or X superman. Let go before you land.</p>
+<p><b>Camera:</b> drag to turn, scroll to zoom, Q and E pivot, C resets. <b>M</b> mutes music, <b>N</b> sounds.</p></details>
+<div id="pick"><span role="group" aria-label="Surfer"><button data-pick="who:her">Her</button><button data-pick="who:him">Him</button></span><span role="group" aria-label="Board"><button data-pick="board:short">Shortboard</button><button data-pick="board:long">Longboard</button></span></div>
 <button id="go" disabled>Loading…</button></div></div>
 <div id="aud"><button id="music">Music on</button><button id="sfx">Sound on</button></div>
 <div id="pad"><div id="dirs"><span></span><button data-k="up">▲</button><span></span><button data-k="left">◀</button><button data-k="down">▼</button><button data-k="right">▶</button></div><div id="acts"><button data-k="grab">Grab</button><button data-k="kick">Flip</button><button data-k="hop">Hop</button><button data-k="paddle">Paddle</button></div></div>

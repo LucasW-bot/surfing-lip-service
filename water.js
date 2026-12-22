@@ -8,7 +8,7 @@ const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7+seed*74.7)*43758.5453;return 
 const FLAT=i=>13+rnd(i,3)*11;
 export function newSea(){seed=Math.random()*100;list=new Map()}
 export function wave(i){let w=list.get(i);if(w)return w;
-  const r=rnd(i,1),q=rnd(i,2),giant=i!==0&&((i%5)+5)%5===2,h=i===0?4.6:giant?7.5+q*.9:r<.4?1.8+q*1.2:3.3+q*2.6;   // every fifth wave is a 20 to 30 footer
+  const r=rnd(i,1),q=rnd(i,2),giant=i!==0&&((i%5)+5)%5===2,h=i===0?4.6:giant?7.8+q*.9:r<.4?2.4+q*1.0:3.3+q*2.6;   // every fifth wave is a 20 to 30 footer
   const step=(a,b,f)=>BACK*1.3*a+f+FACE*1.3*b+2;
   w={i,h,giant,vary:giant?.28:1,ph:rnd(i,4)*6.28,z:0};if(i>0){const p=wave(i-1);w.z=p.z-step(p.h,h,FLAT(i))}else if(i<0){const n=wave(i+1);w.z=n.z+step(h,n.h,FLAT(i+1))}
   w.zf=w.z+FACE*1.3*h+2;list.set(i,w);return w}
@@ -86,10 +86,13 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
   vertexShader:`uniform float time,zb,vary,big,grow;uniform vec4 wv;varying vec3 p,q,n;   // wv: crest z, height, phase, front edge
   float chop(float x,float z,float t){return .055*sin(x*.9+z*.7+t*1.3)+.04*sin(x*-1.7+z*1.3+t*1.9)+.03*sin(x*2.9+z*2.3+t*2.6);}
   float size(float x){return wv.y*(1.+vary*(.2*sin(x*.017+wv.z)+.1*sin(x*.041+wv.z*2.3)));}
+  #ifdef TUBE
+  attribute float heavy;
+  #endif
   void main(){
   #ifdef TUBE
     vec4 w=modelMatrix*vec4(position,1.);float k=uv.y,H=size(w.x)/5.;
-    float kk=max(0.,k-.2)*1.25;vec2 c=vec2(position.z+2.+1.45*big*smoothstep(0.,.7,kk),position.y+.55*big*sin(3.14159*min(1.,kk*1.15)));c=mix(vec2(0.,4.9),c,grow);w.z=wv.x+c.x*H;w.y=c.y*H;   // giants throw further out and rounder
+    float kk=max(0.,k-.2)*1.25;vec2 c=vec2(position.z+2.+1.45*big*smoothstep(0.,.7,kk),position.y+.55*big*sin(3.14159*min(1.,kk*1.15)));c+=big*heavy*vec2(1.15*smoothstep(.25,1.,k),1.9*sin(3.14159*min(1.,k*1.02)));c=mix(vec2(0.,4.9),c,grow);w.z=wv.x+c.x*H;w.y=c.y*H;   // giants throw further out and rounder
     w.z+=.16*k*sin(w.x*.8+time*1.7);w.y+=.22*k*k*sin(w.x*1.3-time*2.1)+chop(w.x,w.z,time)*(1.-k);
     p=w.xyz;q=vec3(-wv.x+wv.y+uv.x,uv.y,1.);n=normal;
   #else

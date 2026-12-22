@@ -1,6 +1,6 @@
 # Lip Service
 
-A 3D surfing trick game that runs in the browser. Paddle over incoming waves, find the giant ones, ride the barrel and land tricks for points. Runs last two minutes.
+A 3D surfing trick game that runs in the browser. Paddle over incoming waves, find the giant ones, ride the barrel (upside down if you like) and land tricks for points. Pick from two surfers and two boards. Runs last two minutes.
 
 ## Play
 
@@ -19,7 +19,9 @@ Then open http://localhost:8000. It needs an internet connection, since three.js
 | Arrows or WASD | Steer on the water. In the air, left/right spin and up/down flip |
 | Shift | Lie down and paddle over waves |
 | Space | Hop |
-| Z / X | Grab the board / flip the board |
+| Z | On the water: hang ten. In the air: grab, then tap up (nose), down (tail) or X (superman) |
+| X | On the water: spin the board. In the air: flip it |
+| Up, in a barrel | Ride up onto the ceiling and on round for a full loop. Down comes back, Space drops off |
 | Drag, scroll, Q, E, C | Turn, zoom, pivot and reset the camera |
 | M / N | Mute the music / the sounds |
 
@@ -32,6 +34,6 @@ Phones get on-screen buttons.
 - `surfer.js`: the surfer's animation and ragdoll
 - `life.js`: other surfers and gulls
 - `audio.js`: all sound and music, made in code
-- `model.js`: the exported surfer and board
-- `blender/`: `surf.blend`, plus the scripts that build it. Run `model.py`, then `pack.py`, from that folder with Python packages `bpy` and `scikit-image`
-- `tests/play.js`: gameplay checks. Needs `npm install three@0.188.0 playwright`, then `node tests/play.js launch barrel surfers giants`
+- `model.js`, `model_m.js`: the exported surfers and boards
+- `blender/`: the Blender files, plus the scripts that build them. Run `model.py f`, `model.py m`, then `pack.py`, from that folder with Python packages `bpy` and `scikit-image`
+- `tests/play.js`: gameplay checks. Needs `npm install three@0.188.0 playwright`, then `node tests/play.js launch loops tricks surfers giants`

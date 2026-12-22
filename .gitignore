@@ -1,4 +1,4 @@
 node_modules/
 package*.json
-blender/surf.glb
+blender/*.glb
 blender/*.blend1

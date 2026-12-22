@@ -15,6 +15,19 @@ vec3 r=vRest;float ax=abs(r.x);
   ec=mix(vec3(.003),ec,smoothstep(.0031,.0037,er));ec*=mix(1.,.45,smoothstep(1.657,1.6625,r.y));                 // shade under the lid
   float lid=1.6632-.0155*blink;ec=mix(ec,cSkin*.9,smoothstep(lid-.0004,lid+.0004,r.y));ec=mix(ec,vec3(.03,.015,.01),(1.-smoothstep(.0005,.0011,abs(r.y-lid)))*step(.05,blink));
   diffuseColor.rgb=ec;
+#elif defined(SUIT) && defined(MALE)
+  float along=dot(vec2(ax,r.y)-vec2(.197,1.425),vec2(.633,-.774));
+  bool arm=ax>.215&&along>.02;float e=.0012;
+  vec3 navy=cA,sun1=cB,cream=vec3(.62,.56,.46),shorts=vec3(.030,.075,.085);
+  vec3 suit=navy;float bandY=r.y+.02*sin(ax*9.);
+  if(!arm){suit=mix(suit,cream,1.-smoothstep(.034-e,.034+e,abs(bandY-1.285)));suit=mix(suit,sun1,1.-smoothstep(.022-e,.022+e,abs(bandY-1.285)));}
+  else suit=mix(suit,sun1,1.-smoothstep(.007-e,.007+e,abs(along-.148)));
+  float waist=smoothstep(.985-e,.985+e,r.y+.25*r.z*step(0.,r.z));
+  vec3 sh=shorts;sh=mix(sh,cream,1.-smoothstep(.0045-e,.0045+e,abs(ax-.150+.10*(r.y-.6))));sh=mix(sh,sun1,1.-smoothstep(.010-e,.010+e,abs(r.y-.545)));sh=mix(sh,cream,smoothstep(.962-e,.962+e,r.y));
+  float folds=.88+.12*sin(r.y*70.+ax*60.+sin(r.z*50.)*2.);sh*=folds;
+  suit=arm?suit:mix(sh,suit,waist);suit*=mix(.45,1.,smoothstep(.001,.004,abs(r.y+.25*r.z*step(0.,r.z)-.985)+(arm?1.:0.)));
+  float on=arm?1.-smoothstep(.160-e,.160+e,along):smoothstep(.520-e,.520+e,r.y)*(1.-smoothstep(1.490-e,1.490+e,r.y-r.z*.25)*(1.-smoothstep(.092,.096,ax)));
+  diffuseColor.rgb=mix(cSkin,suit,on);suitMask=on*.4;
 #elif defined(SUIT)
   float along=dot(vec2(ax,r.y)-vec2(.165,1.425),vec2(.633,-.774));
   bool arm=ax>.185&&along>.02;
@@ -24,7 +37,7 @@ vec3 r=vRest;float ax=abs(r.x);
   if(!arm)suit=mix(suit,teal,smoothstep(-e,e,side));
   float seam=abs(side);if(!arm)suit*=mix(.35,1.,smoothstep(.001,.003,seam));
   if(!arm)suit=mix(suit,coral,1.-smoothstep(.007-e,.007+e,abs(r.y-1.345-.25*ax)));
-  if(arm){suit=mix(suit,coral,1.-smoothstep(.010-e,.010+e,abs(along-.445)));suit=mix(suit,teal,smoothstep(.12-e,.12+e,along)*(1.-smoothstep(.30-e,.30+e,along))*step(0.,r.z+.03));}
+  if(arm){suit=mix(suit,coral,1.-smoothstep(.010-e,.010+e,abs(along-.445)));suit=mix(suit,teal,smoothstep(.12-e,.12+e,along)*(1.-smoothstep(.425-e,.425+e,along))*step(0.,r.z+.03));}
   if(!arm)suit=mix(suit,coral,1.-smoothstep(.006-e,.006+e,abs(r.y-.722)));
   float on=arm?1.-smoothstep(.465-e,.465+e,along):smoothstep(.708-e,.708+e,r.y)*(1.-smoothstep(1.492-e,1.492+e,r.y-r.z*.25));
   diffuseColor.rgb=mix(cSkin,suit,on);suitMask=on;
@@ -34,23 +47,35 @@ vec3 r=vRest;float ax=abs(r.x);
   diffuseColor.rgb=mix(diffuseColor.rgb,cHair*.8,(1.-smoothstep(-.002,.013,hl+st*.006))*step(1.64,r.y));
   float b=abs(r.y-(1.6815-.10*abs(ax-.034)-1.6*pow(ax-.032,2.)*3.));
   float brow=(1.-smoothstep(.0018,.0034,b+.06*max(0.,ax-.036)))*smoothstep(.012,.017,ax)*(1.-smoothstep(.049,.053,ax))*step(.04,r.z);
+  #ifndef MALE
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.07,.028),brow*.6);
+  #endif
+  #ifdef MALE
+    float b2=abs(r.y-(1.6800-.07*abs(ax-.034)-1.2*pow(ax-.032,2.)*3.));brow=(1.-smoothstep(.0028,.0048,b2+.05*max(0.,ax-.038)))*smoothstep(.010,.015,ax)*(1.-smoothstep(.051,.056,ax))*step(.04,r.z);diffuseColor.rgb=mix(diffuseColor.rgb,cHair*.45,brow*.75);
+    float beard=(1.-smoothstep(1.588,1.622,r.y+max(0.,.03-ax)*-.35))*smoothstep(1.515,1.555,r.y)*smoothstep(-.03,.02,r.z);beard=max(beard,(1.-smoothstep(.004,.009,abs(r.y-1.6095)))*(1.-smoothstep(.020,.027,ax))*step(.06,r.z));
+    diffuseColor.rgb=mix(diffuseColor.rgb,cHair*.55,beard*.30*(.75+.25*sin(r.x*2100.)*sin(r.y*1900.)));
+  #endif
   float lash=(1.-smoothstep(.0008,.0022,abs(length(vec2((ax-.029)*.44,r.y-1.6565))-.0066)))*step(1.6575,r.y)*step(.06,r.z);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.015,.01),lash*.65);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.015,.01),lash*LASH);
 #endif`;
 const blink={value:0};
-function paint(m,kind,C){const suit=kind==='SUIT';m.onBeforeCompile=s=>{s.uniforms.blink=blink;Object.assign(s.uniforms,C);
+function paint(m,kind,C,male){const suit=kind==='SUIT';m.onBeforeCompile=s=>{s.uniforms.blink=blink;Object.assign(s.uniforms,C);
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRest=position;');
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vRest;uniform float blink;uniform vec3 cA,cB,cSkin,cHair;float suitMask=0.;').replace('#include <color_fragment>','#include <color_fragment>\n{'+'\n#define '+kind+'\n'+PAINT+'\n}')
-   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor='+(kind==='EYES'?'.12':'mix(.5,.36,suitMask)')+';')};m.customProgramCacheKey=()=>kind}
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vRest;uniform float blink;uniform vec3 cA,cB,cSkin,cHair;float suitMask=0.;').replace('#include <color_fragment>','#include <color_fragment>\n{'+'\n#define '+kind+(male?'\n#define MALE\n#define LASH .25':'\n#define LASH .65')+'\n'+PAINT+'\n}')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor='+(kind==='EYES'?'.12':'mix(.5,.36,suitMask)')+';')};m.customProgramCacheKey=()=>kind+(male?'M':'')}
+const parse=async data=>await new Promise((ok,no)=>new GLTFLoader().parse(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer,'',ok,no));
+let boards;                                                 // both boards live in the first model; everyone borrows copies
 
-export async function loadSurfer(tint={}){
+export async function loadSurfer(tint={},who='her'){
+  const male=who==='him';if(male&&!tint.suit)tint={suit:[[.018,.045,.11],[.85,.30,.05]],hair:[.10,.050,.022],skin:[.50,.245,.145],...tint};
   const col=(a,d)=>({value:new THREE.Vector3(...(a||d))}),C={cA:col(tint.suit?.[0],[0,.17,.19]),cB:col(tint.suit?.[1],[.80,.11,.04]),cSkin:col(tint.skin,[.47,.215,.12]),cHair:col(tint.hair,[.36,.17,.055])};
-  const g=await new Promise((ok,no)=>new GLTFLoader().parse(Uint8Array.from(atob(MODEL),c=>c.charCodeAt(0)).buffer,'',ok,no));
-  const root=new THREE.Group(),rig=g.scene.getObjectByName('Rig'),board=g.scene.getObjectByName('Board');
+  const g=await parse(male?(await import('./model_m.js')).default:MODEL);boards=boards||(male?parse(MODEL):Promise.resolve(g)).then(m=>['Board','Longboard'].map(n=>m.scene.getObjectByName(n).clone()));
+  const set=(await boards).map(b=>b.clone());
+  const root=new THREE.Group(),rig=g.scene.getObjectByName('Rig'),board=new THREE.Group();board.add(...set);
+  const useBoard=n=>set.forEach((b,i)=>b.visible=i===(n==='long'?1:0));useBoard('short');
   root.add(rig,board);root.updateMatrixWorld(true);
   root.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=o.receiveShadow=true;const m=o.material;m.envMapIntensity=1;
-    if(o.name==='Body')paint(m,'SUIT',C);if(o.name==='Head')paint(m,'FACE',C);if(o.name==='Eyes')paint(m,'EYES',C);if(o.name==='Hair'){m.roughness=.45;m.color.setRGB(...C.cHair.value.toArray())}}});
+    if(o.name==='Body')paint(m,'SUIT',C,male);if(o.name==='Head')paint(m,'FACE',C,male);if(o.name==='Eyes')paint(m,'EYES',C,male);if(o.name==='Hair'){m.roughness=male?.6:.45;m.color.setRGB(...C.cHair.value.toArray())}}});
   const bone={},rest={},restQ={},kids={};
   rig.traverse(o=>{if(o.isBone){bone[o.name]=o;rest[o.name]=o.getWorldPosition(V());restQ[o.name]=o.getWorldQuaternion(new THREE.Quaternion())}});
   const order=[];rig.traverse(o=>o.isBone&&order.push(o.name));
@@ -67,7 +92,7 @@ export async function loadSurfer(tint={}){
     const po=pole.clone().addScaledVector(d,-pole.dot(d)).normalize();
     const c=(L.l1*L.l1+D*D-L.l2*L.l2)/(2*L.l1*D),k=Math.sqrt(Math.max(0,1-c*c));
     const j=a.clone().addScaledVector(d,L.l1*c).addScaledVector(po,L.l1*k),e=a.clone().addScaledVector(d,D);
-    world[A]=aim(j.clone().sub(a),po).multiply(L.qa).multiply(restQ[A]);world[L.B]=aim(e.clone().sub(j),po).multiply(L.qb).multiply(restQ[L.B]);wpos[L.C]=e;return e}
+    world[A]=aim(j.clone().sub(a),po).multiply(L.qa).multiply(restQ[A]);world[L.B]=aim(e.clone().sub(j),po).multiply(L.qb).multiply(restQ[L.B]);wpos[L.C]=e;wpos[L.B]=j;return e}
   const S={grip:0,rag:0,prone:0,stroke:0,crouch:.4,lean:0,twist:.6,tilt:0,pitch:0,lift:0,footL:V(.40,0,0),footR:V(-.42,0,0),handL:V(.6,1.1,.2),handR:V(-.6,1.1,0),look:V(5,1.4,1),up:V(0,1,0)};
   const hair=[1,2,3].map(()=>({p:null,v:V()}));
   // ---- ragdoll: joints as points, bones as sticks, thrown around by gravity and water ----
@@ -118,9 +143,9 @@ export async function loadSurfer(tint={}){
     const up=S.up.clone().normalize(),c=S.crouch;
     // hips sink and push back as she crouches, chest folds forward to stay balanced
     const mid=S.footL.clone().add(S.footR).multiplyScalar(.5);
-    const pel=mid.addScaledVector(up,.93-.47*c+.0).add(V(.02,0,-.02-.17*c+S.lean*.1)).lerp(V(-.14,.17,0),S.prone);
+    const pel=mid.addScaledVector(up,.93-.47*c+.0).add(V(.02+(S.lunge||0),-(S.sink||0),-.02-.17*c+S.lean*.1)).lerp(V(-.14,.17,0),S.prone).lerp(V(-.42,.62,0),S.fly||0);
     // prone: head toward the nose, chest down but arched up
-    const P=S.prone,flat=a=>basis(V(0,0,-1),V(Math.cos(a),Math.sin(a),0),V(Math.sin(a),-Math.cos(a),0));
+    const fly=S.fly||0,P=Math.max(S.prone,fly),flat=a=>basis(V(0,0,-1),V(Math.cos(a),Math.sin(a),0),V(Math.sin(a),-Math.cos(a),0));
     const turn=(yaw,fold,side,arch=0)=>new THREE.Quaternion().setFromUnitVectors(V(0,1,0),up).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(fold,yaw,side,'YXZ'))).slerp(flat(arch),P);
     const f=.10+.62*c+S.pitch;
     const body=()=>{wpos.pelvis=pel;trunk('pelvis',null,turn(S.twist*.4,f*.55,S.tilt*.4,.03));
@@ -136,15 +161,20 @@ export async function loadSurfer(tint={}){
       wpos['arm'+n]=rest['arm'+n].clone().sub(rest.chest).applyQuaternion(wpos.chest.q).add(wpos.chest);
       wpos['thigh'+n]=rest['thigh'+n].clone().sub(rest.pelvis).applyQuaternion(wpos.pelvis.q).add(wpos.pelvis);
       const toe=V(s*.35+.12,0,1).normalize(),fu=V(0,1,0);
-      const ankle=foot.clone().add(V(0,.085,-.02)).lerp(V(-1.0,.13+.05*Math.sin(S.stroke*2+s*1.5),-s*.09),P);
+      const ankle=foot.clone().add(V(0,.085,-.02)).lerp(V(-1.0,.13+.05*Math.sin(S.stroke*2+s*1.5),-s*.09).lerp(V(-1.28,.86+s*.05,-s*.10),fly),P);
       reach('thigh'+n,ankle,toe.clone().add(V(s*(-.25+.35*c),.25,0)).lerp(V(0,-1,0),P));
       const footQ=basis(fu.clone().cross(toe),fu,toe).slerp(basis(V(0,0,-1),V(0,-1,0),V(-1,0,0)),P);world['foot'+n]=footQ.multiply(restQ['foot'+n]);
-      const ph=S.stroke+(s>0?0:Math.PI),hand=(n==='L'?S.handL:S.handR).clone().lerp(V(.50+.42*Math.cos(ph),.10+.30*Math.sin(ph),-s*(.33+.05*Math.cos(ph))),P),elbow=V(s*.35,-.75,-.55).applyQuaternion(wpos.chest.q);
+      const ph=S.stroke+(s>0?0:Math.PI),hand=(n==='L'?S.handL:S.handR).clone().lerp(V(.50+.42*Math.cos(ph),.10+.30*Math.sin(ph),-s*(.33+.05*Math.cos(ph))),P*(1-fly)),elbow=V(s*.35,-.75,-.55).applyQuaternion(wpos.chest.q);
       if(n==='R'&&S.grip>0){hand.lerp(rail,S.grip);elbow.lerp(V(-.75,.25,.6),S.grip)}
       reach('arm'+n,hand,elbow,.985);
-      world['hand'+n]=world['fore'+n].clone().multiply(restQ['fore'+n].clone().invert());
+      // turn the palm down, sharing the twist between forearm and wrist the way real bones do
+      const f=wpos['hand'+n].clone().sub(wpos['fore'+n]).normalize(),raw=world['fore'+n].clone().multiply(restQ['fore'+n].clone().invert()),chestUp=V(0,1,.25).applyQuaternion(wpos.chest.q);
+      const thumb=Z.clone().applyQuaternion(raw);thumb.addScaledVector(f,-thumb.dot(f)).normalize();const want=f.clone().cross(chestUp).multiplyScalar(s);
+      if(want.length()>.2){want.normalize();const a=THREE.MathUtils.clamp(Math.atan2(thumb.clone().cross(want).dot(f),thumb.dot(want)),-1.7,1.7)*(S.palm??1);
+        world['fore'+n].premultiply(new THREE.Quaternion().setFromAxisAngle(f,a*.5));raw.premultiply(new THREE.Quaternion().setFromAxisAngle(f,a*.92))}
+      world['hand'+n]=raw.premultiply(new THREE.Quaternion().setFromAxisAngle(want.lengthSq()?want.clone().normalize():Z,-s*.12));
       if(n==='R'&&S.grip>0)world.handR.slerp(aim(V(.04,-.95,-.22),V(1,0,0)).multiply(handRest.R),S.grip);              // palm on the rail
-      const curl=n==='R'?.35+1.25*S.grip:.35;world['grip'+n]=world['hand'+n].clone().multiply(new THREE.Quaternion().setFromAxisAngle(Z,-s*curl)).multiply(restQ['grip'+n]);
+      const curl=n==='R'?.22+1.35*S.grip:.22;world['grip'+n]=world['hand'+n].clone().multiply(new THREE.Quaternion().setFromAxisAngle(Z,-s*curl)).multiply(restQ['grip'+n]);
       world['hand'+n].multiply(restQ['hand'+n]);
     }
     if(S.rag>0&&doll)dollPose(S.rag,rootWorld);
@@ -159,4 +189,4 @@ export async function loadSurfer(tint={}){
       const q=new THREE.Quaternion().setFromUnitVectors(rd,ld).multiply(parentQ);world[n]=q.clone().multiply(restQ[n]);parentQ=q;base=h.p});
     bone.pelvis.position.copy(wpos.pelvis);for(const n of order)setBone(n);
   }
-  return{root,rig,board,S,apply,wpos,fall,tumble,get doll(){return doll},bone}}
+  return{root,rig,board,useBoard,who,S,apply,wpos,fall,tumble,get doll(){return doll},bone}}

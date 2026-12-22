@@ -54,6 +54,7 @@ const tube=sheet(txs,x=>{const k=smoothstep(TUBE/2-Math.abs(x),0,TAPER),g=Math.m
   for(let j=1;j<9;j++){const f=j/9,b=Math.sin(Math.PI*f)*w;r.push([lerp(A[0],B[0],.5-.5*Math.cos(Math.PI*f))+dz/L*b,lerp(A[1],B[1],.5-.5*Math.cos(Math.PI*f))+dy/L*b,9*e+f*3,e])}
   for(let j=40;j>=0;j--){const v=j/40,[z,y]=out(v);r.push([z,y,9*e+3+(1-v)*16*o,v*e])}
   return r},water(true));
+{const n=tube.geometry.attributes.position.count,ny=n/txs.length,h=new Float32Array(n);for(let i=0;i<n;i++){const j=i%ny;h[i]=j<=34?0:j<43?(j-34)/9:1}tube.geometry.setAttribute('heavy',new THREE.BufferAttribute(h,1))}
 const spanX=()=>tube.scale.x,fold=x=>smoothstep(TUBE/2-Math.abs(x-s.tubeX)/spanX(),0,TAPER)*s.grow;                      // 0 open face, 1 fully folded over
 const LAND=TUBE/2-14;                                       // half the length that reaches the water
 const boil=(()=>{const g=new THREE.BufferGeometry(),pos=[],uv=[],idx=[],nx=360,ny=22;for(let i=0;i<=nx;i++){const x=-LAND-6+i*(LAND*2+12)/nx,e=smoothstep(LAND+6-Math.abs(x),0,16);
@@ -130,20 +131,32 @@ let s,msgT=0;
 function say(t,d=1.6){$('msg').textContent=t;msgT=d}
 // x along the wave, z out toward the beach (LIP..TROUGH is the face), h heading, v speed over the water
 function reset(){newSea();s={on:false,t:120,score:0,w:wave(0),H:4.6,top:0,ridden:0,paddle:false,x:0,z:2.4,y:0,h:0,v:12,turn:0,mode:'ride',vx:0,vy:0,vz:0,spin:0,flip:0,spinV:0,flipV:0,grab:0,kick:0,kicks:0,air:0,fromLip:false,
-  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,grow:0,inTube:0,warned:false,dir:1}}
+  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,grow:0,rv:0,rs:0,ceil:0,laps:0,lapT:0,slip:V(),drop:'',grabKind:'',ten:0,shuv:0,inTube:0,warned:false,dir:1}}
 reset();
 function award(names,pts,sketchy){
-  const key=names.join(' + '),n=s.seen[key]||0;s.seen[key]=n+1;
+  const key=names.join(' + '),kind=key.replace(/^\d+x /,''),n=s.seen[kind]||0;s.seen[kind]=n+1;
   s.combo=s.comboT>0?s.combo+1:1;s.comboT=6;const m=Math.min(s.combo,8);snd.play(sketchy?'sketchy':'trick',1,m);const total=Math.round(pts/(1+n)*(sketchy?.5:1)*(.5+s.H/9))*m;   // bigger waves pay more
   s.score+=total;
   say((sketchy?'Sketchy ':'')+key+'\n+'+total+(m>1?'  (x'+m+')':''))}
 function wipe(why){if(s.mode==='air'){s.yawOff=wrap(s.spin*Math.PI/180);s.rollOff=wrap(s.flip*Math.PI/180)}snd.play('wipe');
   {const air=s.mode==='air',c=Math.cos(s.h),n=Math.sin(s.h),vel=air?V(s.vx*.8,Math.min(s.vy*.75,1),s.vz+.5):V(s.v*c*.85,2.2,s.v*n*.7+(why.includes('lip')?4:1));
    s.crash={vel,spin:V(n*3+R(2)+(air?-s.flipV*.012:0),R(3)+(air?s.spinV*.012:0),-c*(5+Math.random()*3))};cam.shake=1}
-  s.mode='wipe';s.wipe=WIPE;s.combo=0;s.comboT=0;s.inTube=0;say('Wipeout!\n'+why);splash(s.x,s.z,1);crown(V(s.x,surf(s.x,s.z),s.z),1)}
+  s.mode='wipe';s.wipe=WIPE;s.ceil=s.laps=s.ten=s.shuv=0;s.drop='';s.combo=0;s.comboT=0;s.inTube=0;say('Wipeout!\n'+why);splash(s.x,s.z,1);crown(V(s.x,surf(s.x,s.z),s.z),1)}
 const feet=h=>Math.round(h*3.281);
 const WIPE=2.9;
 const near=(a,step)=>Math.round(a/step)*step;
+// the inside of the fold as a surface to ride. v: 0 the crest, 1 where the lip meets the sea. Mirrors the TUBE vertex shader.
+function roofAt(w,x,v){const H=size(w,x)/5,b=w.giant?1:0,p=under.getPoint(clamp(v,0,1)),kk=Math.max(0,v-.2)*1.25,T=uni.time.value;
+  return V(x,(p.y+.55*b*Math.sin(Math.PI*Math.min(1,kk*1.15)))*H+.22*v*v*Math.sin(x*1.3-T*2.1),w.z+(p.z+2+1.45*b*smoothstep(kk,0,.7))*H+.16*v*Math.sin(x*.8+T*1.7))}
+function roofFrame(w,x,v){const a=roofAt(w,x,Math.max(0,v-.02)),b=roofAt(w,x,Math.min(1,v+.02)),t=b.sub(a),len=t.length()/(Math.min(1,v+.02)-Math.max(0,v-.02));t.normalize();return{t,n:V(0,-t.z,t.y),len}}     // t onward round the barrel, n into its middle
+const roofReach=x=>lerp(.2,1,fold(x));
+function toRoof(v=.015){s.mode='roof';s.rv=v;s.rs=Math.max(7,s.v*.75);s.ceil=s.ceil||0;s.laps=s.laps||0;s.turn=0;const p=roofAt(s.w,s.x,v);s.slip.add(V(0,s.y-p.y,s.z-p.z));s.y=p.y;s.z=p.z;snd.play('launch',.6)}
+function offRoof(how){const f=roofFrame(s.w,s.x,s.rv),p=roofAt(s.w,s.x,s.rv),names=[];let pts=0;
+  if(how==='round'){s.laps++;s.mode='ride';s.z=s.w.z+s.H*(s.w.giant?1.02:.84);s.y=surf(s.x,s.z)+.04;s.slip.add(p.sub(V(s.x,s.y,s.z)));s.h=s.dir>0?-1.0:-Math.PI+1.0;s.v=clamp(s.v+3,14,26);s.safe=.5;s.lapT=1.6;s.squashV+=4;splash(s.x,s.z,.5);burst(V(s.x,s.y,s.z),40,3.5,V(s.v*s.dir*.4,0,0));snd.play('land',.8);
+    award([(s.laps>1?s.laps+'x ':'')+'Full Loop'],500+100*Math.min(s.laps,5)+Math.round(s.ceil*250));s.ceil=0;return}
+  // let go of the ceiling: fall, rolling back upright
+  s.mode='air';s.fromLip=false;s.air=.13;s.y=p.y+f.n.y*.1;s.z=p.z;s.vx=s.v*s.dir;s.vy=how==='spat'?2.5:f.n.y*2.2;s.vz=how==='spat'?1:clamp((s.w.z+s.H*.55-p.z)*1.1,-4,4);s.h=s.dir>0?0:Math.PI;s.lipH=s.h;
+  const over=-Math.atan2(f.n.z,f.n.y)*180/Math.PI*s.dir;s.flip=over;s.flip0=near(over,360);s.flipV=0;s.spin=s.spinV=s.grab=s.kick=s.kicks=0;s.grabKind='';s.drop=how;s.laps=0;for(const k of['up','down','left','right','hop'])fresh[k]=false;snd.play('hop',1)}
 const wish=()=>{                                              // direction pushed, relative to the camera
   const r=(keys.right?1:0)-(keys.left?1:0),f=(keys.up?1:0)-(keys.down?1:0);if(!r&&!f)return null;
   const c=Math.cos(cam.yaw),n=Math.sin(cam.yaw);return Math.atan2(-n*r-c*f,c*r-n*f)};
@@ -165,9 +178,8 @@ function step(dt){
   const long=s.w.giant?1.4:1,half=TUBE/2*long;tube.scale.x=long;s.grow=Math.min(1,s.grow+dt/2.2);
   if(s.mode==='air'&&gap>0&&gap<half+22)s.tubeX+=(s.vx-s.tubeV)*dt;                                     // it holds off while she is in the air
   if(gap<-half-14||gap>half+150||s.tubeW!==s.w.i){s.tubeW=s.w.i;s.tubeX=s.x+s.dir*(half+(s.w.giant?26+Math.random()*14:34+Math.random()*50));s.tubeV=s.dir*3;s.grow=0;s.warned=false;gap=(s.tubeX-s.x)*s.dir}
-  const hollow=s.w.h>3.2;                                    // small waves don't barrel
-  if(hollow&&!s.warned&&gap>0&&gap<half+20&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming!\nHold the middle of the face')}
-  const inside=hollow&&s.z>=LIP-.5&&fold(s.x)>.72,roof=hollow&&fold(s.x)>.12,shelter=s.w.giant?.02:.2,u=1-(s.z-LIP)/W;
+  if(!s.warned&&gap>0&&gap<half+20&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming!\nHold the middle of the face')}
+  const inside=s.z>=LIP-.5&&fold(s.x)>.72,roof=fold(s.x)>.12,shelter=s.w.giant?.02:.2,u=1-(s.z-LIP)/W;
   if(s.mode==='ride'){
     s.comboT-=dt;const w=wish(),sl=slope(s.w,s.x,s.z),onFace=s.z>LIP&&s.z<LIP+W;let rate=0;s.paddle=!!keys.paddle;
     if(w!==null){const d=wrap(w-s.h);rate=clamp(d*6,-3.8,3.8)}
@@ -180,29 +192,49 @@ function step(dt){
     const was=s.z;s.x+=s.v*Math.cos(s.h)*dt;s.z+=s.v*sn*Math.cos(sl)*dt;
     if(!onFace)s.z-=3.4*dt;                                                                            // the next wave keeps coming in
     if(Math.abs(s.turn)>1.4&&Math.random()<dt*70){const sd=-Math.sign(s.turn);drop(s.x-Math.cos(s.h)*.7,s.y+.08,s.z-sn*.6,s.v*Math.cos(s.h)*.35-sn*sd*2.6+R(),1.6+Math.random()*2.4,s.v*sn*.35+Math.cos(s.h)*sd*2.6+R(),Math.random()<.25?.3:.05,.8)}
-    if(was>LIP&&s.z<=LIP&&!s.paddle){s.z=LIP+.01;const vy=-Math.sin(s.h)*s.v*1.05*(.3+.14*H)+.7,turnBack=()=>s.h=wrap(s.dir>0?.5:Math.PI-.5);
-      if(roof)turnBack();
+    if(inside&&!s.paddle&&s.z<=LIP+W*.05&&sn<-.1&&(w!==null&&Math.sin(w)<-.3)){toRoof()}
+    else if(was>LIP&&s.z<=LIP&&!s.paddle){s.z=LIP+.01;const vy=-Math.sin(s.h)*s.v*1.05*(.3+.14*H)+.7,turnBack=()=>s.h=wrap(s.dir>0?.5:Math.PI-.5);
+      if(inside)toRoof();else if(roof)turnBack();
       else if(vy>4.4)takeoff(Math.min(vy,17),true);
       else if(w!==null&&Math.sin(w)<-.3){s.mode='slide';s.slide=0;s.bal=R()<0?-.12:.12}
       else turnBack()}
     else if(was<=LIP&&s.z>LIP&&!s.paddle){say('Drop in!',.9);s.v=Math.min(30,s.v+3);s.safe=.6}
     else if(keys.hop&&fresh.hop&&!s.paddle){fresh.hop=false;takeoff(6.2+s.v*.12,false)}
-    if(s.mode==='ride'&&inside&&!s.paddle){const a=LIP+H*(s.w.giant?1.2:.92),b=LIP+H*(s.w.giant?2.05:1.75);if(s.z>a&&s.z<b)s.z+=(s.z<(a+b)/2||s.inTube>0?-1:1)*Math.min(12*dt,Math.abs(s.z-(s.z<(a+b)/2||s.inTube>0?a:b)))}   // never ride inside the falling water
+    if(s.mode==='ride'&&inside&&!s.paddle){const a=LIP+H*(s.w.giant?1.2:.92),b=LIP+H*(s.w.giant?2.3:1.75);if(s.z>a&&s.z<b)s.z+=(s.z<(a+b)/2||s.inTube>0?-1:1)*Math.min(12*dt,Math.abs(s.z-(s.z<(a+b)/2||s.inTube>0?a:b)))}   // never ride inside the falling water
     if(s.mode==='ride'&&inside&&s.safe<=0){
-      if(u>.93&&Math.sin(s.h)<.1&&!s.paddle)wipe('The lip got you');
+      if(u>.93&&Math.sin(s.h)<.1&&!s.paddle&&w===null)wipe('The lip got you');
       else if(u>shelter){if(!s.inTube)snd.play('barrel');s.inTube+=dt;s.comboT=Math.max(s.comboT,3);say('In the barrel '+s.inTube.toFixed(1)+'s',.15)}}
     if(!(inside&&u>shelter)&&s.inTube>0){if(s.inTube>.4)award(['Barrel Ride'],200+Math.round(s.inTube*300));s.inTube=0}
+    // tricks on the water: nose riding and board spins
+    s.lapT=Math.max(0,s.lapT-dt);if(!s.lapT)s.laps=0;
+    const ten=s.mode==='ride'&&keys.grab&&!s.paddle&&s.z>LIP-.5;
+    if(ten){s.ten+=dt;s.v=Math.max(9,s.v-2.2*dt);s.comboT=Math.max(s.comboT,1.5);if(s.ten>.35)say('Hang Ten '+s.ten.toFixed(1)+'s',.15);if(s.ten>6)wipe('Too long on the nose')}
+    else if(s.ten>0){if(s.ten>.6&&s.mode==='ride')award(['Hang Ten'],100+Math.round(s.ten*260));s.ten=0}
+    if(s.mode==='ride'&&keys.kick&&fresh.kick&&!s.paddle&&s.shuv<=0){fresh.kick=false;s.shuv=.75;snd.play('kick')}
+    if(s.shuv>0){s.shuv-=dt;if(s.shuv<=0){s.shuv=0;if(s.mode==='ride')award(['Surface 360'],180)}}
+  }else if(s.mode==='roof'){
+    // gravity off: up carries on round the barrel, down comes back, nothing holds the line along the ceiling
+    const go=(keys.up?1:0)-(keys.down?1:0),f=roofFrame(s.w,s.x,s.rv);s.rs+=(go*clamp(3.5+1.45*H,6.5,14)-s.rs)*ease(go?3.2:2.2,dt);s.v+=(14-s.v)*.6*dt;s.rv+=s.rs/f.len*dt;s.x+=s.v*s.dir*dt;
+    s.inTube+=dt;s.comboT=Math.max(s.comboT,3);if(f.n.y<-.35)s.ceil+=dt;const p=roofAt(s.w,s.x,s.rv);s.y=p.y;s.z=p.z;s.h=Math.atan2(s.rs,s.v*s.dir);
+    say(f.n.y<-.35?'Upside down '+s.ceil.toFixed(1)+'s':'In the barrel '+s.inTube.toFixed(1)+'s',.15);
+    if(Math.random()<dt*60)drop(s.x-s.dir*.8,s.y+f.n.y*.05,s.z+f.n.z*.05,s.v*s.dir*.5+R(),f.n.y*(1+Math.random()*2)+R(),f.n.z*2+R(),Math.random()<.2?.3:.05,.7);
+    if(keys.hop&&fresh.hop){fresh.hop=false;offRoof('drop')}
+    else if(fold(s.x)<.45)offRoof('spat');
+    else if(s.rv>=Math.min(.93,roofReach(s.x)-.02)&&s.rs>0){if(s.rv>.6)offRoof('round');else{s.rv=roofReach(s.x)-.02;s.rs=0}}
+    else if(s.rv<=0&&s.rs<0){s.mode='ride';s.z=LIP+W*.08;s.h=s.dir>0?.9:Math.PI-.9;const y=surf(s.x,s.z);s.slip.add(V(0,p.y-y,p.z-s.z));s.y=y;s.safe=.6;s.laps=0}
+    if(s.mode!=='roof'&&s.ceil>.4&&s.mode!=='air'){award(['Ceiling Ride'],150+Math.round(s.ceil*350));s.ceil=0}
   }else if(s.mode==='slide'){
     const lr=(keys.right?1:0)-(keys.left?1:0),w=wish();s.slide+=dt;s.bal+=(s.bal*1.5+(s.bal<0?-.1:.1))*dt+lr*1.6*dt;
     s.h=wrap(s.h+wrap((s.dir>0?0:Math.PI)-s.h)*ease(8,dt));s.x+=s.dir*s.v*dt;s.v+=(13-s.v)*.5*dt;s.z=LIP+.01;if(Math.random()<.7)drop(s.x-s.dir*.6,s.y,s.z,-s.dir*2,2+Math.random()*2,R(1.5),.06);
     const done=()=>{award(['Lip Slide'],100+Math.round(s.slide*350));s.mode='ride';s.z=LIP+.2;s.h=s.dir>0?.7:Math.PI-.7;s.safe=.8};
     if(roof)done();else if(Math.abs(s.bal)>1)wipe('Lost your balance');else if(!keys.up&&!(w!==null&&Math.sin(w)<-.3))done();
   }else if(s.mode==='air'){
-    s.air+=dt;const d=k=>fresh[k]&&keys[k]?1:0,sp=d('left')-d('right'),fl=d('down')-d('up');
+    s.air+=dt;const d=k=>fresh[k]&&keys[k]&&!(keys.grab&&(k==='up'||k==='down')&&Math.abs(s.flipV)<60)?1:0,sp=d('left')-d('right'),fl=d('down')-d('up');
     s.spinV+=(sp*430-s.spinV)*ease(sp?9:7,dt);s.flipV+=(fl*390-s.flipV)*ease(fl?9:7,dt);s.spin+=s.spinV*dt;s.flip+=s.flipV*dt;
     if(!sp&&(s.vy<2))s.spin+=clamp((near(s.spin,180)-s.spin)*9,-300,300)*dt;                            // she straightens out by herself
     if(!fl&&(s.vy<2))s.flip+=clamp((near(s.flip,360)-s.flip)*9,-330,330)*dt;
-    if(keys.grab)s.grab+=dt;
+    if(keys.grab){if(!s.grab)s.grabKind='Rail Grab';s.grab+=dt;                                           // hold the grab, then tap a direction to change it
+      for(const[k,n]of[['up','Nose Grab'],['down','Tail Grab'],['kick','Superman']])if(keys[k]&&fresh[k]&&s.grab>.03){fresh[k]=false;s.grabKind=n}}
     if(keys.kick&&fresh.kick&&s.kick<=0){s.kick=.5;fresh.kick=false;snd.play('kick')}
     if(s.kick>0){s.kick-=dt;if(s.kick<=0){s.kick=0;s.kicks++}}
     s.vy-=13*dt;s.y+=s.vy*dt;s.x+=s.vx*dt;s.z+=s.vz*dt;
@@ -213,11 +245,13 @@ function step(dt){
       else if(s.kick>.38)wipe('Board was still flipping');
       else{
         if(s.kick>0){s.kick=0;s.kicks++}
-        const names=[],a=near(Math.abs(s.spin),180),f=Math.round(s.flip/360),sketchy=fo>55||so>60;let pts=100;
+        const names=[],a=near(Math.abs(s.spin),180),f=Math.round((s.flip-(s.drop?s.flip0:0))/360),sketchy=fo>55||so>60;let pts=100;
         if(a){names.push(a+' Spin');pts+=a/180*300}
         if(f){names.push((Math.abs(f)>1?Math.abs(f)+'x ':'')+(f>0?'Backflip':'Frontflip'));pts+=1000*f*f}
-        if(s.grab>.15){names.push('Rail Grab');pts+=200+Math.round(s.grab*400)}
+        if(s.grab>.15){names.push(s.grabKind);pts+=({'Rail Grab':200,'Nose Grab':300,'Tail Grab':300,Superman:550})[s.grabKind]+Math.round(s.grab*400)}
         if(s.kicks){names.push((s.kicks>1?s.kicks+'x ':'')+'Board Flip');pts+=400*s.kicks}
+        if(a>=180&&f&&!s.drop){names.splice(0,2,'Rodeo '+(a+180*Math.abs(f)*2));pts+=400}                    // a spin and a flip together
+        if(s.drop){if(s.drop==='spat'){names.unshift('Spat Out');pts+=600}else{names.unshift('Ceiling Drop');pts+=500}if(s.ceil>.4){names.push('Ceiling Ride');pts+=Math.round(s.ceil*350)}s.ceil=0;s.drop=''}
         if(names.length)award(names,pts,sketchy);else if(s.fromLip){s.score+=100;say('Clean air +100')}
         const old=s.h;if(s.fromLip&&s.vz>0){const ch=Math.cos(s.h);s.h=ch>=0?.75:Math.PI-.75;s.v=clamp(Math.hypot(s.vx,s.vy*.6),12,24)}
         s.yawOff=wrap(s.spin*Math.PI/180);s.rollOff=wrap(s.flip*Math.PI/180);snd.play('land',clamp(-s.vy/11,.35,1.1));s.mode='ride';s.safe=.9;s.squashV+=clamp(-s.vy*.55,2,7);burst(V(s.x,s.y,s.z),50,4,V(s.vx*.4,0,1));splash(s.x,s.z,clamp(-s.vy/13,.2,.7));
@@ -225,7 +259,7 @@ function step(dt){
   }else{s.wipe-=dt;s.y+=(surf(s.x,s.z)-s.y)*ease(5,dt);s.x+=s.v*Math.cos(s.h)*dt;s.v*=Math.exp(-1.6*dt);s.z+=(LIP+W*.9-s.z)*ease(1.2,dt);
     if(s.wipe<=0){s.mode='ride';s.z=Math.min(s.z,LIP+W+1);s.h=s.dir>0?0:Math.PI;s.v=12;s.safe=1.5;s.spin=s.flip=s.yawOff=s.rollOff=0;burst(V(s.x,surf(s.x,s.z),s.z),40,3)}}
   if(s.mode==='ride'||s.mode==='slide')s.y=surf(s.x,s.z)+.04;
-  const met=others.step(dt,s,s.inTube>0);
+  const met=s.mode==='roof'?null:others.step(dt,s,s.inTube>0);
   if(met==='hit')snd.play('hit'),wipe('You hit another surfer');
   else if(met==='jump')award(['Surfer Jump'],600);
   else if(met==='close'){s.score+=100;say('Close call +100',1.1)}
@@ -236,7 +270,7 @@ function step(dt){
 let strokeN=0;const S0=()=>sf?-sf.S.stroke:0;
 let sf;const Q=()=>new THREE.Quaternion();
 const rider=new THREE.Group(),pivot=new THREE.Group();rider.add(pivot);scene.add(rider);
-const look={bp:V(),bv:V(),bw:V(),bq:new THREE.Quaternion(),brace:0,curl:0,reach:0,prone:0,carve:0,tuck:0,grab:0,slide:0,barrel:0,wipe:0,air:0,open:0,q:Q(),sink:0};
+const look={bp:V(),bv:V(),bw:V(),bq:new THREE.Quaternion(),brace:0,curl:0,reach:0,prone:0,roof:0,ten:0,nose:0,tail:0,sup:0,carve:0,tuck:0,grab:0,slide:0,barrel:0,wipe:0,air:0,open:0,q:Q(),sink:0};
 function onWater(h,z){const a=tiltAt(s.x,z),n=V(0,Math.cos(a),Math.sin(a)),f=V(Math.cos(h),-Math.sin(a)*Math.sin(h),Math.cos(a)*Math.sin(h));
   return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f,n,f.clone().cross(n)))}
 function pose(dt){
@@ -244,33 +278,40 @@ function pose(dt){
   const a=WIPE-s.wipe;                                      // time since the fall
   const tti=air&&s.vy<0?(s.y-surf(s.x,s.z))/-s.vy:9,off=Math.max(Math.abs(s.flip-near(s.flip,360))/110,Math.abs(s.spin-near(s.spin,180))/90);
   k('brace',tti<.5?clamp(.65+off*.5,0,1):0,11);k('reach',0,20);k('curl',0,13);
-  k('prone',s.mode==='ride'&&s.paddle||wp&&a>1.7?1:0,8);k('carve',s.mode==='ride'?clamp(s.turn/3,-1,1):0,8);k('air',air?1:0,10);k('grab',air&&keys.grab?1:0,12);k('slide',s.mode==='slide'?1:0,9);k('barrel',s.inTube>0?1:0,5);k('wipe',wp?1:0,14);
+  k('prone',s.mode==='ride'&&s.paddle||wp&&a>1.7?1:0,8);k('carve',s.mode==='ride'?clamp(s.turn/3,-1,1):0,8);k('air',air?1:0,10);k('grab',air&&keys.grab&&s.grabKind==='Rail Grab'?1:0,12);k('slide',s.mode==='slide'?1:0,9);k('barrel',s.inTube>0?1:0,5);k('wipe',wp?1:0,14);
+  k('roof',s.mode==='roof'?1:0,9);k('ten',s.ten>0?1:0,6);const gk=n=>air&&keys.grab&&s.grabKind===n?1:0;k('nose',gk('Nose Grab'),12);k('tail',gk('Tail Grab'),12);k('sup',gk('Superman'),9);s.slip.multiplyScalar(Math.exp(-9*dt));
   k('tuck',air?clamp((Math.abs(s.spinV)/430*.7+Math.abs(s.flipV)/390),0,1):0,9);
   s.squashV+=(-s.squash*130-s.squashV*13)*dt;s.squash+=s.squashV*dt;
   s.yawOff*=Math.exp(-5*dt);s.rollOff*=Math.exp(-7*dt);
   // board follows the water; in the air it floats level and turns to come down nose first
-  let q;if(air){const down=s.fromLip&&s.vy<1?(Math.cos(s.h)>=0?.75:Math.PI-.75):s.h;q=onWater(down,s.vy<-1||!s.fromLip?s.z:s.w.z+s.H*.36)}else q=onWater(s.h,s.z);
-  look.q.slerp(q,wp?ease(4,dt):ease(air?3.2:16,dt));
+  let q;if(s.mode==='roof'){const f=roofFrame(s.w,s.x,s.rv),e=Math.atan2(s.rs,s.v),d=V(s.dir*Math.cos(e),0,0).addScaledVector(f.t,Math.sin(e));q=Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(d,f.n,d.clone().cross(f.n)))}
+  else if(air){const down=s.fromLip&&s.vy<1?(Math.cos(s.h)>=0?.75:Math.PI-.75):s.h;q=onWater(down,s.vy<-1||!s.fromLip?s.z:s.w.z+s.H*.36)}else q=onWater(s.h,s.z);
+  look.q.slerp(q,wp?ease(4,dt):ease(air?3.2:s.mode==='roof'||s.lapT>1.2?13:16,dt));
+  if(air&&s.drop&&s.air<.2)look.q.copy(q);                 // the roll is carried by her flip from here
   rider.quaternion.copy(look.q);
   const roll=-look.carve*.42*Math.min(1,s.v/9)*(1-look.prone*.7);
   k('sink',wp?.04:0,5);
-  const bob=wp?0:0;rider.position.set(s.x,(wp?surf(s.x,s.z):s.y)+bob-look.sink,s.z);
+  const bob=wp?0:0;rider.position.set(s.x,(wp?surf(s.x,s.z):s.y)+bob-look.sink,s.z).add(s.slip);
+  if(s.mode==='roof')rider.position.addScaledVector(roofFrame(s.w,s.x,s.rv).n,.05);
   pivot.position.set(0,.8,0);
-  pivot.quaternion.copy(Q().setFromAxisAngle(V(0,1,0),(air?s.spin*D:s.yawOff))).multiply(Q().setFromAxisAngle(V(1,0,0),(air?-s.flip*D:-s.rollOff)+roll+look.slide*s.bal*.35));
+  pivot.quaternion.copy(Q().setFromAxisAngle(V(0,1,0),(air?s.spin*D:s.yawOff+(s.shuv>0?smoothstep(1-s.shuv/.75,0,1)*Math.PI*2*s.dir:0)))).multiply(Q().setFromAxisAngle(V(1,0,0),(air?-s.flip*D:-s.rollOff)+roll+look.slide*s.bal*.35));
   if(!sf)return;
   const S=sf.S,root=sf.root;root.position.set(0,-.8,0);
   // body leans to stay near upright on the slope, and into turns
   rider.updateMatrixWorld(true);
   const worldUp=V(0,1,0).applyQuaternion(pivot.getWorldQuaternion(Q()).invert());
-  const lean=V(0,1,0).lerp(worldUp,(1-look.air)*(1-look.wipe)*.5);lean.z+=look.carve*.22;lean.x+=clamp((s.v-9)*-.004,-.05,.05);lean.y=Math.max(lean.y,.5);S.up.copy(lean);
+  const lean=V(0,1,0).lerp(worldUp,(1-look.air)*(1-look.wipe)*(1-look.roof)*.5);lean.z+=look.carve*.22;lean.x+=clamp((s.v-9)*-.004,-.05,.05);lean.y=Math.max(lean.y,.5);S.up.copy(lean);
   const pump=s.mode==='ride'?.1*Math.sin(T*2.1)+.05*Math.sin(T*5.3):0;
-  S.crouch=clamp(.42+pump+Math.abs(look.carve)*.3+look.barrel*.38+look.tuck*.42+look.grab*.75+look.slide*.12+s.squash*1.1-look.air*.08-look.brace*.12*(1-look.grab)+look.curl*.7,.05,1.25);
-  S.grip=look.grab;S.shut=look.wipe*(1-look.prone);S.prone=look.prone*look.prone*(3-2*look.prone);S.stroke-=dt*(wish()===null?3:8.5);
-  S.twist=.75-look.carve*.45+look.tuck*Math.sign(s.spinV||1)*.35;S.tilt=look.grab*.16+look.carve*.1+.04*Math.sin(T*1.7);S.pitch=look.barrel*.1+look.grab*.30+look.curl*.45+look.reach*.3;
+  S.crouch=clamp(.42+pump+Math.abs(look.carve)*.3+look.barrel*.38+look.tuck*.42+look.grab*.75+look.slide*.12+s.squash*1.1+(look.nose+look.tail)*.5+look.roof*.28-look.ten*.30-look.air*.08-look.brace*.12*(1-look.grab)+look.curl*.7,.05,1.25);
+  S.grip=look.grab;S.lunge=look.nose*.34-look.tail*.30; S.sink=(look.nose+look.tail)*.10;S.shut=look.wipe*(1-look.prone);S.prone=look.prone*look.prone*(3-2*look.prone);S.stroke-=dt*(wish()===null?3:8.5);
+  S.twist=.75-look.carve*.45+look.tuck*Math.sign(s.spinV||1)*.35;S.tilt=look.grab*.16+look.carve*.1+.04*Math.sin(T*1.7);S.pitch=look.nose*.35+look.tail*.1+look.barrel*.1+look.grab*.30+look.curl*.45+look.reach*.3;
   const lift=s.kick>0?.3*Math.sin(Math.PI*(1-s.kick/.5)):0,fl=0;
   const w=(a,b,p=0)=>Math.sin(T*a+p)*b;
   S.footL.set(.40,.045+lift+.012,.0).add(V(w(9,.25),Math.abs(w(7,.3)),w(8,.25,1)).multiplyScalar(fl));
   S.footR.set(-.45,.04+lift+.012,.0).add(V(w(8,.25,2),Math.abs(w(6,.35,1)),w(9,.25,3)).multiplyScalar(fl));
+  // toes over the nose; or legs thrown out behind for a superman
+  if(look.ten>.01){const nx=sf.long?1.12:.74,ny=sf.long?.085:.075;S.footL.lerp(V(nx,ny+.012,.05),look.ten);S.footR.lerp(V(nx-.20,ny-.012,-.06),look.ten)}
+  S.fly=look.sup*look.sup*(3-2*look.sup);
   const hip=sf.wpos.chest||V(0,1.2,0),c=look.carve;
   const L=V(.50+.03*Math.sin(T*1.9),-.10+.07*Math.sin(T*2.3)-c*.18+look.slide*(.22-s.bal*.4),.22+c*.25),Rr=V(-.47,-.04+.07*Math.sin(T*2.1+1)+c*.22+look.slide*(.22+s.bal*.4),.02-c*.2);
   L.lerp(V(.5,.42,.05),look.air*.55);Rr.lerp(V(-.58,.38,-.05),look.air*.55);
@@ -280,6 +321,11 @@ function pose(dt){
   L.lerp(V(.24,.12,.50),look.reach);Rr.lerp(V(-.24,.12,.50),look.reach);
   L.add(V(w(11,.3),w(9,.4,1),w(10,.3,2)).multiplyScalar(fl));Rr.add(V(w(10,.3,3),w(12,.4),w(9,.3,1)).multiplyScalar(fl));
   S.handL.copy(L).add(hip);S.handR.copy(Rr).add(hip);
+  const br=(x,y,z)=>V(x,y,z);
+  if(look.ten>.01){S.handL.lerp(V(.44,.10,.10).add(hip),look.ten*.9);S.handR.lerp(V(-.52,.16,-.05).add(hip),look.ten*.9)}
+  if(look.nose>.01){S.handL.lerp(br(.92,.16,.10),look.nose);S.handR.lerp(V(-.40,.48,-.15).add(hip),look.nose)}
+  if(look.tail>.01){S.handR.lerp(br(-.86,.10,.12),look.tail);S.handL.lerp(V(.40,.50,.10).add(hip),look.tail)}
+  if(look.sup>.01){S.handL.lerp(br(.50,.14,-.25),look.sup);S.handR.lerp(br(.50,.14,.25),look.sup)}
   if(look.curl>.01&&sf.wpos.head){const hd=sf.wpos.head,hq=hd.q;for(const[h,sd]of[[S.handL,1],[S.handR,-1]])h.lerp(V(sd*.07,.20,.07).applyQuaternion(hq).add(hd),look.curl)
     S.footL.lerp(V(.16,.30,.16),look.curl);S.footR.lerp(V(-.14,.30,.12),look.curl)}
   S.look.set(4,look.prone>.5?.75:air?-.2+1.2*(1-look.air):1.2,(1.2-c*3)*(1-look.prone));
@@ -304,7 +350,7 @@ function pose(dt){
 function shoot(dt){
   const g=sf&&sf.S.rag||0,pl=g?sf.doll.p.pelvis:null,fx=g?lerp(s.x,pl.x,g):s.x,fz=g?lerp(s.z,pl.z,g):s.z;   // follow her body, not the board, in a wipeout
   const pr=(keys.camR?1:0)-(keys.camL?1:0);if(s.on)cam.yaw=wrap(cam.yaw+pr*1.9*dt);
-  cam.side+=(-.5*s.dir-cam.side)*ease(1.6,dt);{const u=(s.z-s.w.z)/s.H;cam.tube+=((s.inTube>0||s.on&&s.mode!=='air'&&s.w.h>3.2&&u>-.1&&u<1.3&&fold(s.x)>.3?1:0)-cam.tube)*ease(3,dt)};cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
+  cam.side+=(-.5*s.dir-cam.side)*ease(1.6,dt);{const u=(s.z-s.w.z)/s.H;cam.tube+=((s.inTube>0||s.on&&s.mode!=='air'&&u>-.1&&u<1.3&&fold(s.x)>.3?1:0)-cam.tube)*ease(3,dt)};cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
   cam.y+=(s.y-cam.y)*ease(s.mode==='air'?9:7,dt);
   const yaw=cam.yaw+cam.side*(1-Math.min(1,Math.abs(cam.yaw))),d=cam.dist*(camera.aspect<1?1.15:1)+cam.air*.45+Math.max(-1,cam.big)+clamp((s.v-14)*.09,0,1.4),cp=Math.cos(cam.pitch);
   const off=V(Math.sin(yaw)*cp*d,Math.sin(cam.pitch)*d+.9,Math.cos(yaw)*cp*d);
@@ -316,15 +362,17 @@ function shoot(dt){
   if(cam.tube<.3)for(let i=2;i<=9;i++){const f=i/10,g=surf(lerp(fx,c.x,f),lerp(fz,c.z,f))+.35;need=Math.max(need,ry+(g-ry)/f)}
   const lift=clamp(need-c.y,0,16);cam.lift=lift>cam.lift?lerp(cam.lift,lift,ease(14,dt)):lerp(cam.lift,lift,ease(4,dt));c.y=Math.max(c.y+cam.lift,surf(c.x,c.z)+.4);
   cam.shake*=Math.exp(-5*dt);if(cam.shake>.01){const k=cam.shake*.13;c.x+=Math.sin(uni.time.value*51)*k;c.y+=Math.sin(uni.time.value*63+1)*k}
-  camera.lookAt(fx+s.dir*lerp(.6,3,cam.tube),cam.y+lerp(1.05,.9,cam.tube)-g*.75,fz);
+  cam.roof=(cam.roof||0)+((s.mode==='roof'||s.lapT>1.3?1:0)-(cam.roof||0))*ease(4,dt);const at=V(fx+s.dir*lerp(.6,3,cam.tube),cam.y+lerp(1.05,.9,cam.tube)-g*.75,fz);
+  if(cam.roof>.002){const g2=s.w.giant?1.25:1,mid=V(s.x-s.dir*Math.max(4.2,s.H*.95),s.H*.66*g2,s.w.z+s.H*.47*g2),up=V(0,1,0).applyQuaternion(look.q);c.lerp(mid,cam.roof);at.lerp(V(s.x+s.dir*1.5,lerp(s.y+up.y*.9,mid.y,.30),lerp(s.z+up.z*.9,mid.z,.30)),cam.roof);camera.up.set(0,1,up.z*.30*cam.roof*(up.y<0?1:.6)).normalize()}else camera.up.set(0,1,0);
+  camera.lookAt(at);
 }
 function draw(dt){
   uni.time.value+=dt;uni.splash.value.z+=dt;uni.splash.value.y-=dt*1.5;pose(dt);others.draw(dt);birds.update(dt,s);
   if(birds.on&&(birds.cry=(birds.cry||0)-dt)<0){const dx=birds.p.x-s.x,d=Math.hypot(dx,birds.p.z-s.z);birds.cry=1.1+Math.random()*2;if(d<55)snd.play('gull',clamp(1.3-d/50,.2,1),clamp(dx/25*Math.cos(cam.yaw),-.8,.8))}
   {const st=Math.floor(s.on&&look.prone>.8&&s.mode==='ride'&&wish()!==null?S0()/Math.PI:0);if(st!==strokeN&&st)snd.play('stroke',st%2?.35:-.35);strokeN=st}
-  snd.update({on:s.on,v:s.v,H:s.H,turn:s.turn,ride:s.on&&s.mode==='ride'&&!s.paddle,slide:s.mode==='slide',air:s.mode==='air',barrel:s.inTube>0,under:s.mode==='wipe'&&s.wipe>1.1&&s.wipe<WIPE-.15,combo:s.comboT>0?s.combo:0,
+  snd.update({on:s.on,v:s.v,H:s.H,turn:s.turn,ride:s.on&&(s.mode==='ride'||s.mode==='roof')&&!s.paddle,slide:s.mode==='slide',air:s.mode==='air',barrel:s.inTube>0,under:s.mode==='wipe'&&s.wipe>1.1&&s.wipe<WIPE-.15,combo:s.comboT>0?s.combo:0,
     near:clamp(1.15-Math.abs(s.z-s.w.z)/(s.H*2.6+6),.12,1)});
-  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&s.w.h>3.2&&Math.abs(s.tubeX-s.x)<230;
+  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&Math.abs(s.tubeX-s.x)<230;
   {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;u.grow.value=s.grow*s.grow*(3-2*s.grow);boilMat.uniforms.k.value=smoothstep(s.grow,.75,1);
    const reach=w.giant?1.26:.98,b=boilMat.uniforms;boil.visible=tube.visible;boil.position.x=s.tubeX;boil.scale.x=tube.scale.x;b.wv.value.copy(u.wv.value);b.vary.value=w.vary;b.z0.value=w.z;b.reach.value=reach;
    uni.folded.value.set(s.tubeX,TUBE/2*tube.scale.x,w.z,tube.visible?smoothstep(s.grow,.1,.7):0);
@@ -349,9 +397,16 @@ function draw(dt){
 function tick(dt){for(let left=dt;left>1e-6;left-=1/60)if(s.on)step(Math.min(left,1/60));
   if(!s.on){s.x+=6*dt;s.w=wave(0);s.H=size(s.w,s.x);s.y=surf(s.x,s.z)+.04}draw(dt)}
 $('go').onclick=()=>{reset();others.reset();birds.reset();say('',0);trail.length=0;s.on=true;snd.start();snd.begin();snd.play('go');$('menu').style.display='none';$('pad').className='on';$('go').blur();letGo()};
-loadSurfer().then(o=>{others.load().catch(e=>console.error(e));sf=o;pivot.add(o.root);$('go').disabled=false;$('go').textContent='Paddle out'},e=>{$('go').textContent='The surfer failed to load';console.error(e)});
+const crew={},pick={who:'her',board:'short'};try{Object.assign(pick,JSON.parse(localStorage.lipPick||'{}'))}catch(e){}
+function marks(){for(const b of document.querySelectorAll('[data-pick]')){const[k,v]=b.dataset.pick.split(':');b.setAttribute('aria-pressed',pick[k]===v)}}
+async function choose(k,v){if(k)pick[k]=v;marks();try{localStorage.lipPick=JSON.stringify(pick)}catch(e){}
+  const who=pick.who==='him'?'him':'her',go=$('go');if(!crew[who]){go.disabled=true;const was=go.textContent;go.textContent='Loading…';crew[who]=loadSurfer({},who);crew[who].was=was}
+  try{const o=await crew[who];if(who!==(pick.who==='him'?'him':'her'))return;if(sf&&sf!==o)pivot.remove(sf.root);sf=o;look.lastRoot=null;pivot.add(o.root);o.long=pick.board==='long';o.useBoard(pick.board);go.disabled=false;if(go.textContent==='Loading…')go.textContent=s.top>0?'Again':'Paddle out'}
+  catch(e){delete crew[who];console.error(e);if(who==='him'&&sf){pick.who='her';marks();go.disabled=false;go.textContent='Paddle out'}else go.textContent='The surfer failed to load'}}
+for(const b of document.querySelectorAll('[data-pick]'))b.onclick=()=>choose(...b.dataset.pick.split(':'));
+choose().then(()=>others.load().catch(e=>console.error(e)));
 let last=performance.now(),slow=0;
 renderer.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);
   if(!lip.hold){slow=lerp(slow,now-last,.03);if(slow>30&&renderer.getPixelRatio()>.8&&now>4000){renderer.setPixelRatio(renderer.getPixelRatio()*.8);slow=16}   // keep it smooth on slower machines
     tick(dt);renderer.render(scene,camera)}last=now});
-const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,snd,wave,surf,fold,get surfer(){return sf},ready:()=>!!sf};
+const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,snd,wave,surf,fold,roofAt,look,choose,get surfer(){return sf},ready:()=>!!sf};
