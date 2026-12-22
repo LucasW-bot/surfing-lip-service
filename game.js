@@ -220,7 +220,7 @@ function step(dt){
   // boost: every tap adds to the stack, and the stack is always draining
   if(s.taps>0){const taps=Math.min(s.taps,4);s.taps=0;if(s.mode!=='wipe'){       // counted as they land, so even the quickest tap between two frames registers
     s.boost=Math.min(1,s.boost+.13*taps);s.kickV=1;snd.play('boost',.6+s.boost*.6,s.boost);const c=Math.cos(s.h),n=Math.sin(s.h);if(s.mode==='ride')for(let i=0;i<14+s.boost*26;i++)drop(s.x-c*.9+R(.2),s.y+.05,s.z-n*.7+R(.2),-c*(2+Math.random()*5)+R(1.5),1.5+Math.random()*(2.5+s.boost*3),-n*(2+Math.random()*4)+R(1.5),i%5?.05:.35,.8)}}
-  s.kickV*=Math.exp(-6*dt);s.boost=Math.max(0,s.boost-dt*.30);
+  s.kickV*=Math.exp(-6*dt);s.boost=Math.max(0,s.boost-dt*.22);
   if(s.boost>0&&s.mode!=='wipe'){const go=lerp(12.5,topSpeed(),s.boost);if(s.mode==='air'){const v=Math.abs(s.vx);if(v>2&&v<go)s.vx+=Math.sign(s.vx)*(go-v)*ease(3,dt)}else if(s.v<go)s.v+=(go-s.v)*ease(7,dt)}
   if(!s.eaten){const e=shark.step(dt,s);if(e==='warn'){say(touch?'Shark behind you\nKeep tapping Boost':'Shark behind you\nKeep tapping F to boost',2.6);snd.play('giant')}
     else if(e==='bite'){shark.prey=V(s.x,s.y,s.z);wipe('');s.eaten=true;s.bite=1.0;say('The shark got you',2);snd.play('bite');crown(V(s.x,surf(s.x,s.z),s.z),2)}}
