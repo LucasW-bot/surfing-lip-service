@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {uni,skyMat,water,wakeMat,chop,newSea,wave,waveAt,backEdge,size,height,slope,FACE,BACK} from './water.js';
+import {uni,skyMat,water,wakeMat,boilMat,chop,newSea,wave,waveAt,backEdge,size,height,slope,FACE,BACK} from './water.js';
 import {loadSurfer} from './surfer.js';
 import {Others,Birds} from './life.js';
 import {Sound} from './audio.js';
@@ -43,11 +43,22 @@ function placeSea(){const c=s.w.i;let k=0;
   const f=wave(c-BEHIND).zf,b=backEdge(wave(c+AHEAD));put(f+450,.01,0,f+900,f,coarse);put(b-1200,.01,0,b,b-2600,coarse)}
 const TUBE=38,lipCurve=new THREE.CatmullRomCurve3([[-2.02,4.98],[-1.75,5.75],[-.8,6.3],[.5,6.2],[1.7,5.3],[2.45,3.7],[2.75,1.9],[2.85,.2]].map(([z,y])=>V(0,y,z)));
 const txs=[];for(let i=0;i<=120;i++)txs.push(-TUBE/2+i*TUBE/120);
-const tube=sheet(txs,x=>{const k=smoothstep(TUBE/2-Math.abs(x),0,11),r=[];for(let j=0;j<=34;j++){const v=j/34,p=lipCurve.getPoint(v*(.06+.94*k));r.push([p.z,p.y,v*9*k,v])}return r},water(true));
+// the lip is a solid slab: down the inside, around a blunt nose, and back up the outside
+const thick=v=>v<.3?.42+(v/.3)*.62:1.04-(v-.3)*.62;
+const tube=sheet(txs,x=>{const k=smoothstep(TUBE/2-Math.abs(x),0,11),r=[],end=.06+.94*k,fat=.04+.96*k,at=v=>{const p=lipCurve.getPoint(v*end);p.y-=(1-k)*(1-k)*1.3;const g=lipCurve.getTangent(v*end),n=V(0,g.z,-g.y),w=thick(v)*fat*(1+.10*Math.sin(x*.9+v*3)+.07*Math.sin(x*2.1));return{p,g,n,w}};
+  for(let j=0;j<=32;j++){const v=j/32,{p}=at(v);r.push([p.z,p.y,v*9*k,v])}
+  const e=at(1);for(let j=1;j<7;j++){const a=Math.PI*j/7,c=e.p.clone().addScaledVector(e.n,e.w/2-Math.cos(a)*e.w/2).addScaledVector(e.g,Math.sin(a)*e.w*.6);r.push([c.z,c.y,9*k+j*.1,1])}
+  for(let j=24;j>=0;j--){const v=j/24,{p,n,w}=at(v);r.push([p.z+n.z*w,p.y+n.y*w,v*9*k+.8,v])}
+  return r},water(true));
+const boil=(()=>{const g=new THREE.BufferGeometry(),pos=[],uv=[],idx=[],nx=360,ny=22;for(let i=0;i<=nx;i++){const x=-TUBE/2-5+i*(TUBE+10)/nx,e=smoothstep(TUBE/2+5-Math.abs(x),0,11);
+    for(let j=0;j<=ny;j++){const a=j/ny,z=a<.3?-(1-a/.3)*.85:(a-.3)/.7*3.4;pos.push(x,Math.pow(Math.sin(Math.PI*Math.pow(a,.72)),.8)*1.35,z);uv.push(a,e)}}
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const a=i*(ny+1)+j,c=a+ny+1;idx.push(a,c,a+1,a+1,c,c+1)}
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
+  const m=new THREE.Mesh(g,boilMat);m.frustumCulled=false;m.visible=false;m.renderOrder=2.5;scene.add(m);return m})();
 tube.visible=false;tube.renderOrder=2;
 
 // ---------- spray ----------
-const PN=1800,pp=new Float32Array(PN*3),pv=new Float32Array(PN*3),pl=new Float32Array(PN),ps=new Float32Array(PN);let pi=0;
+const PN=3600,pp=new Float32Array(PN*3),pv=new Float32Array(PN*3),pl=new Float32Array(PN),ps=new Float32Array(PN);let pi=0;
 const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));pg.setAttribute('life',new THREE.BufferAttribute(pl,1));pg.setAttribute('size',new THREE.BufferAttribute(ps,1));
 const points=new THREE.Points(pg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{h:{value:1}},
   vertexShader:'attribute float life,size;uniform float h;varying float l,s;void main(){l=life;s=size;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=life>0.?clamp(size*(1.+(1.-life)*1.6)*h/-m.z,1.,h*.16):0.;}',
@@ -305,9 +316,15 @@ function draw(dt){
   snd.update({on:s.on,v:s.v,H:s.H,turn:s.turn,ride:s.on&&s.mode==='ride'&&!s.paddle,slide:s.mode==='slide',air:s.mode==='air',barrel:s.inTube>0,under:s.mode==='wipe'&&s.wipe>1.1&&s.wipe<WIPE-.15,combo:s.comboT>0?s.combo:0,
     near:clamp(1.15-Math.abs(s.z-s.w.z)/(s.H*2.6+6),.12,1)});
   placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&s.w.h>3.2&&Math.abs(s.tubeX-s.x)<170;
-  {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;tube.scale.x=w.giant?1.9:1}
+  {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;tube.scale.x=w.giant?1.9:1;
+   const reach=w.giant?1.26:.98,b=boilMat.uniforms;boil.visible=tube.visible;boil.position.x=s.tubeX;boil.scale.x=tube.scale.x;b.wv.value.copy(u.wv.value);b.vary.value=w.vary;b.z0.value=w.z;b.reach.value=reach;
+   uni.crash.value.set(s.tubeX,TUBE/2*tube.scale.x-3,w.z+size(w,s.x)*reach,tube.visible?1:0)}
   uni.rider.value.set(s.x,s.y,s.z,s.mode==='wipe'?9:Math.max(0,s.y-surf(s.x,s.z)));
-  if(tube.visible&&Math.abs(s.tubeX-s.x)<80)for(let i=0;i<(s.w.giant?10:5);i++){const x=s.tubeX+R((TUBE/2-9)*tube.scale.x);drop(x,.15,s.w.z+size(s.w,x)*(s.w.giant?1.26:.98)+R(.4),R(1.5),1.5+Math.random()*3.2,.5+Math.random()*2.5,i<2?.5:.06,1)}
+  if(tube.visible&&Math.abs(s.tubeX-s.x)<80){const g=s.w.giant,k=s.H/5,n=(g?34:20)*Math.min(1.5,dt*60);                 // the lip detonates: jets, droplets, and rolling mist
+    for(let i=0;i<n;i++){const x=clamp(s.x+R(26),s.tubeX-(TUBE/2-7)*tube.scale.x,s.tubeX+(TUBE/2-7)*tube.scale.x),z=s.w.z+size(s.w,x)*(g?1.26:.98),t=i%8;
+      if(t===0)drop(x,.5,z+.6+R(.5),R(1.2),1.8+Math.random()*2.6*k,1+Math.random()*2.6,.65+Math.random()*.5*k,1.2);
+      else if(t<4)drop(x+R(.2),.4+Math.random()*1.1*k,z+.4+Math.random()*2*k,R(1.6),(2+Math.random()*4.5)*Math.sqrt(k),1.2+Math.random()*3.4,.05+Math.random()*.07,1.1);
+      else drop(x,.3,z+R(.6),R(2),1+Math.random()*3,Math.random()<.2?-Math.random()*1.4:Math.random()*3.6,.04+Math.random()*.05,.8)}}
   for(let i=0;i<3;i++){const w=wave(s.w.i+(i>1?1:0)),x=s.x+R(30);drop(x,size(w,x)+.15,w.z-.3,R(.5),.8+Math.random()*1.6,-1.5-Math.random()*2,Math.random()<.5?.4:.05,.9)}
   if(s.on&&s.mode==='ride'&&Math.random()<s.v/16)drop(s.x-Math.cos(s.h)*.85,s.y+.03,s.z-Math.sin(s.h)*.6,s.v*Math.cos(s.h)*.4+R(.8),.7+Math.random()*1.3,R(.9),.045,.6);
   if(s.on&&look.prone>.8&&wish()!==null&&Math.random()<dt*40){const sd=Math.sin(s.stroke)>0?1:-1,c=Math.cos(s.h),n=Math.sin(s.h);drop(s.x+c*.5-n*sd*.36,s.y+.05,s.z+n*.5+c*sd*.36,-c*1.5+R(.6),1+Math.random()*1.2,-n*1.5+R(.6),.04,.6)}

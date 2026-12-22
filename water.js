@@ -44,7 +44,7 @@ function tile(n,data){const x=new THREE.DataTexture(data,n,n,THREE.RGBAFormat);x
   for(let q=0;q<n*n;q++){const warp=.5+s3[q];const web=Math.max(1-w1[q]*3.1*warp,(1-w2[q]*2.6*warp)*.86),pat=s1[q]*.45+s2[q]*.3+s3[q]*.17+s4[q]*.08;
     d[q*4]=Math.max(0,Math.min(1,web*.8+s4[q]*.2))*255;d[q*4+1]=Math.max(0,Math.min(1,(pat-.5)*1.7+.5))*255;d[q*4+2]=Math.max(0,Math.min(1,.25+w3[q]*1.3*.6+s4[q]*.4))*255;d[q*4+3]=255}
   uni.froth={value:tile(n,d)}}
-uni.splash={value:new THREE.Vector4(0,0,99,0)};
+uni.splash={value:new THREE.Vector4(0,0,99,0)};uni.crash={value:new THREE.Vector4(0,0,0,0)};     // where a lip is landing: middle, half length, z, strength
 const noise=`
 uniform sampler2D grain;
 float n2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
@@ -96,7 +96,7 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     vec4 w=vec4(position.x+modelMatrix[3].x,0.,0.,1.);float t=position.z,H=size(w.x),W=${FACE.toFixed(2)}*H,B=${BACK.toFixed(2)}*H,y=0.,u=0.,dz=0.,r=0.;
     if(position.y<.5)w.z=mix(wv.w,wv.x+W,t);
     else if(position.y<1.5){u=t;w.z=wv.x+W*(1.-t);y=H*pow(t,2.2);dz=-H*2.2/W*pow(t,1.2);r=t;}
-    else if(position.y<2.5){u=1.+t*1.4;w.z=wv.x-B*t;y=H*(.5+.5*cos(3.14159*t));dz=H*1.5708/B*sin(3.14159*t);r=1.-t;}
+    else if(position.y<2.5){u=1.+t*1.4;w.z=wv.x-B*t;y=H*(.5+.5*cos(3.14159*t));dz=H*1.5708/B*sin(3.14159*t);r=1.-t;y+=.11*H*pow(sin(3.14159*pow(t,.62)),2.)*(1.-t)*(.75+.25*sin(w.x*.23+wv.z));}
     else{u=2.6;w.z=mix(wv.x-B,zb,t);}
     float dx=(size(w.x+.5)-H)*2.*(position.y<1.5?r*r:r);
     w.y=y+chop(w.x,w.z,time);
@@ -105,7 +105,7 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
   #endif
     gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader:`uniform float time;uniform vec4 rider;varying vec3 p,q,n;${noise}${sky}
-  uniform sampler2D ripple,froth;uniform vec4 splash;
+  uniform sampler2D ripple,froth;uniform vec4 splash,crash;
   vec3 rip(vec2 c){return (texture2D(ripple,c).xyz-.5)*6.;}
   void main(){
     vec3 V=normalize(cameraPosition-p),N=normalize(n);float dist=distance(cameraPosition,p);
@@ -146,11 +146,13 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
       float cr=up>.6&&up<2.5?fbm(vec2(p.x*.75,time*.5),3)*1.07:.5;
       cover+=smoothstep(.80,1.06,up+(cr-.5)*.34+(cr2-.5)*.14)*(1.-smoothstep(1.1,2.1,up)*.8)*step(up,2.5)*1.15;
       if(splash.w>.01){vec2 sd=p.xz-splash.xy;float sr=length(sd),R1=.7+splash.z*1.9,k=splash.w*exp(-splash.z*.55);cover+=k*(1.-smoothstep(R1*.55,R1,sr+(f1.g-.5)*1.4))+k*.8*(1.-smoothstep(.0,.35,abs(sr-R1*1.25)))*exp(-splash.z*1.6);}
+      if(crash.w>.01){float cd=p.z-crash.z+(f1.g-.5)*2.2,along=1.-smoothstep(crash.y-7.,crash.y+9.,abs(p.x-crash.x)+(patchy-.5)*9.);
+        cover+=along*crash.w*(cd>0.?exp(-cd*.17)*1.12:exp(cd*1.15)*.95);}
       float foam=smoothstep(1.02-cover,1.30-cover,web+.12*f2.b);
       float sh=(1.-smoothstep(0.,.62,length((p.xz-rider.xz)*vec2(.62,1.))))*(1.-smoothstep(0.,2.6,rider.w));c*=1.-.62*sh;
     #else
       float fr=fbm(vec2(p.x*1.6,q.x*.5-time*2.5),5);
-      float foam=max(smoothstep(.78,1.05,web+cover*.6),smoothstep(.62,1.05,q.y+(fr-.5)*.7+(web-.5)*.35));
+      float foam=max(smoothstep(.78,1.05,web+cover*.6),smoothstep(.55,.98,q.y+(fr-.5)*.65+(web-.5)*.4));
     #endif
     foam=clamp(foam,0.,1.);
     float gr=mix(f2.b,texture2D(froth,fp*6.1).b,.5);
@@ -161,7 +163,7 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     c=mix(c,hz,1.-exp(-pow(dist/210.,1.5)));
     float al=1.;
     #ifdef TUBE
-      al=mix(.88,1.,foam)*(1.-smoothstep(.9,1.02,q.y+(fr-.5)*.4)*.85);
+      al=1.-smoothstep(.93,1.03,q.y+(fr-.5)*.3)*.7;
     #endif
     gl_FragColor=vec4(c,al);
     #include <tonemapping_fragment>
@@ -175,4 +177,24 @@ export const wakeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false
    gl_FragColor=vec4(vec3(.98,.80,.68)*(.7+.5*f),m*(1.-smoothstep(.6,1.,ew))*(1.-smoothstep(.85,1.,e))*smoothstep(0.,.5,q.x)*(1.-smoothstep(.94,1.,q.x))*.7);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
+  }`});
+
+// the churning mound of whitewater under a landing lip. uv: x across it (0 wave side, 1 beach side), y fades the ends
+export const boilMat=new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,forceSinglePass:true,uniforms:{time:uni.time,grain:uni.grain,froth:uni.froth,sun:uni.sun,k:{value:1},z0:{value:0},reach:{value:1},wv:{value:new THREE.Vector4()},vary:{value:1}},
+  vertexShader:`uniform float time,k,z0,reach,vary;uniform vec4 wv;uniform sampler2D grain;varying vec3 p,n;varying vec2 q;varying float lump;
+  float nz(vec2 a){vec2 i=floor(a),f=a-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
+  float bil(vec2 a){float v=abs(nz(a)*2.-1.);return 1.-v*v;}
+  float bump(float x,float a){return bil(vec2(x*.42+3.,a*1.7-time*1.5))*.6+bil(vec2(x*.95-time*.6,a*3.-time*2.3))*.4;}
+  void main(){vec4 w=modelMatrix*vec4(position,1.);float H=wv.y*(1.+vary*(.2*sin(w.x*.017+wv.z)+.1*sin(w.x*.041+wv.z*2.3))),s=H/5.,a=uv.x,b=bump(w.x,a);
+    float r=s*uv.y*(.45+.75*b),e=.06,bx=(bump(w.x+.25,a)-b)*4.,ba=(bump(w.x,a+e)-b)/e;
+    w.z=z0+H*reach+position.z*s*uv.y*(.9+.2*nz(vec2(w.x*.3,time*.8)));w.y=position.y*r-.12;
+    n=normalize(vec3(-bx*.55,.35+position.y,(a-.5)*1.7-ba*.30));p=w.xyz;q=uv;lump=b;gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader:`uniform float time,k;uniform vec3 sun;uniform sampler2D froth;varying vec3 p,n;varying vec2 q;varying float lump;
+  void main(){vec2 a=vec2(p.x+p.y*.35,p.z+p.y*1.1-time*1.3)*.17;vec4 f=texture2D(froth,a),g=texture2D(froth,a*2.7+vec2(.3,-time*.11)),t=texture2D(froth,a*6.3+vec2(.1,-time*.2));vec3 N=normalize(n+vec3((f.g-.5)*1.5+(t.g-.5)*.9,(g.g-.5)*.8,(g.g-.5)*1.5+(t.r-.5)*.9));
+    float body=f.g*.5+g.g*.3+lump*.35,lit=max(dot(N,normalize(sun+vec3(0.,.55,.35))),0.),back=pow(max(dot(normalize(p-cameraPosition),sun),0.),4.);
+    vec3 c=mix(vec3(.34,.38,.46),vec3(1.05,.82,.66),lit*.75+.18)*(.55+.65*body)*(.8+.3*g.b)+vec3(.9,.45,.18)*back*.35*lump;
+    float edge=min(q.x,1.-q.x)*4.;
+    float cell=f.g*.45+g.g*.33+t.g*.22;c*=mix(vec3(.50,.60,.66),vec3(1.12),smoothstep(.28,.66,cell));float al=smoothstep(.34,.62,cell*.75+lump*.3+min(edge,1.)*.55-.36)*smoothstep(.02,.3,q.y)*k;if(al<.02)discard;gl_FragColor=vec4(c,al);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }`});
