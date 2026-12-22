@@ -1,0 +1,178 @@
+// Sky and water shaders, plus the shape of the wave. The JS and GLSL copies of chop() must match.
+import * as THREE from 'three';
+// The sea is an endless line of waves, seen from a frame that travels with them: crests stay put in z and the water
+// (and anyone sitting on it) is carried out toward the next one. The JS and GLSL copies of size/height/chop must match.
+export const FACE=1.2, BACK=2.6;                            // face and back lengths, as multiples of a wave's height
+let seed=1,list=new Map();
+const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7+seed*74.7)*43758.5453;return v-Math.floor(v)};
+const FLAT=i=>13+rnd(i,3)*11;
+export function newSea(){seed=Math.random()*100;list=new Map()}
+export function wave(i){let w=list.get(i);if(w)return w;
+  const r=rnd(i,1),q=rnd(i,2),giant=i!==0&&((i%5)+5)%5===2,h=i===0?4.6:giant?7.5+q*.9:r<.4?1.8+q*1.2:3.3+q*2.6;   // every fifth wave is a 20 to 30 footer
+  const step=(a,b,f)=>BACK*1.3*a+f+FACE*1.3*b+2;
+  w={i,h,giant,vary:giant?.28:1,ph:rnd(i,4)*6.28,z:0};if(i>0){const p=wave(i-1);w.z=p.z-step(p.h,h,FLAT(i))}else if(i<0){const n=wave(i+1);w.z=n.z+step(h,n.h,FLAT(i+1))}
+  w.zf=w.z+FACE*1.3*h+2;list.set(i,w);return w}
+export const backEdge=w=>wave(w.i+1).zf;
+export function waveAt(z,i=0){while(z>=wave(i).zf)i--;while(z<backEdge(wave(i)))i++;return wave(i)}
+export const size=(w,x)=>w.h*(1+w.vary*(.2*Math.sin(x*.017+w.ph)+.1*Math.sin(x*.041+w.ph*2.3)));
+export function height(w,x,z){const H=size(w,x);if(z>=w.z){const u=Math.max(0,1-(z-w.z)/(FACE*H));return H*Math.pow(u,2.2)}
+  const b=Math.min(1,(w.z-z)/(BACK*H));return H*(.5+.5*Math.cos(Math.PI*b))}
+// angle of the surface, positive where it rises going out to sea
+export function slope(w,x,z){const H=size(w,x);if(z>=w.z)return Math.atan(2.2/FACE*Math.pow(Math.max(0,1-(z-w.z)/(FACE*H)),1.2));
+  return -Math.atan(Math.PI*.5/BACK*Math.sin(Math.PI*Math.min(1,(w.z-z)/(BACK*H))))}
+export const uni={time:{value:0},rider:{value:new THREE.Vector4()},sun:{value:new THREE.Vector3(.55,.085,-.83).normalize()},grain:{value:null}};
+export function chop(x,z,t){return .055*Math.sin(x*.9+z*.7+t*1.3)+.04*Math.sin(x*-1.7+z*1.3+t*1.9)+.03*Math.sin(x*2.9+z*2.3+t*2.6)}
+const G=256,gd=new Uint16Array(G*G);for(let i=0;i<G*G;i++)gd[i]=THREE.DataUtils.toHalfFloat(Math.random());
+const grain=new THREE.DataTexture(gd,G,G,THREE.RedFormat,THREE.HalfFloatType);grain.wrapS=grain.wrapT=THREE.RepeatWrapping;grain.magFilter=grain.minFilter=THREE.LinearFilter;grain.needsUpdate=true;
+uni.grain.value=grain;
+// Tiling textures made once at load. ripple: slope x, slope y, height of a small sea of crossing waves.
+// froth: a web of foam filaments, soft patches, fine bubbles.
+function tile(n,data){const x=new THREE.DataTexture(data,n,n,THREE.RGBAFormat);x.wrapS=x.wrapT=THREE.RepeatWrapping;x.magFilter=THREE.LinearFilter;x.minFilter=THREE.LinearMipmapLinearFilter;x.generateMipmaps=true;x.anisotropy=8;x.needsUpdate=true;return x}
+{const n=512,h=new Float32Array(n*n),gx=new Float32Array(n*n),gy=new Float32Array(n*n);
+  for(let w=0;w<54;w++){const k=2.2*Math.pow(13,Math.pow(Math.random(),.8)),a=Math.PI/2+(Math.random()+Math.random()+Math.random()-1.5)*1.25,kx=Math.round(k*Math.cos(a)),ky=Math.round(k*Math.sin(a)),K=Math.hypot(kx,ky);if(!K)continue;
+    const A=Math.pow(K,-1.75),ph=Math.random()*6.283,sx=new Float32Array(n),cx=new Float32Array(n),sy=new Float32Array(n),cy=new Float32Array(n);
+    for(let i=0;i<n;i++){const u=6.2832*i/n;sx[i]=Math.sin(kx*u+ph);cx[i]=Math.cos(kx*u+ph);sy[i]=Math.sin(ky*u);cy[i]=Math.cos(ky*u)}
+    for(let j=0,q=0;j<n;j++)for(let i=0;i<n;i++,q++){const S=sx[i]*cy[j]+cx[i]*sy[j],C=cx[i]*cy[j]-sx[i]*sy[j];h[q]+=A*S;gx[q]+=A*kx*C;gy[q]+=A*ky*C}}
+  let sh=0,sg=0;for(let q=0;q<n*n;q++){sh+=h[q]*h[q];sg+=gx[q]*gx[q]+gy[q]*gy[q]}sh=Math.sqrt(sh/n/n);sg=Math.sqrt(sg/n/n/2);
+  const d=new Uint8Array(n*n*4),c=v=>Math.max(0,Math.min(255,Math.round((v/6+.5)*255)));
+  for(let q=0;q<n*n;q++){const e=h[q]/sh,k=(1+.35*Math.max(-1,Math.min(2,e)))/sg;d[q*4]=c(gx[q]*k);d[q*4+1]=c(gy[q]*k);d[q*4+2]=c(e);d[q*4+3]=255}
+  uni.ripple={value:tile(n,d)}}
+{const n=512,layer=(cells)=>{const px=new Float32Array(cells*cells),py=new Float32Array(cells*cells).map(()=>Math.random()),o=new Float32Array(n*n);for(let i=0;i<px.length;i++)px[i]=Math.random();
+    for(let j=0,q=0;j<n;j++)for(let i=0;i<n;i++,q++){const x=i*cells/n,y=j*cells/n,X=x|0,Y=y|0;let a=9,b=9;for(let v=-1;v<2;v++)for(let u=-1;u<2;u++){const c=((Y+v+cells)%cells)*cells+(X+u+cells)%cells,dx=X+u+px[c]-x,dy=Y+v+py[c]-y,D=dx*dx+dy*dy;if(D<a){b=a;a=D}else if(D<b)b=D}o[q]=Math.sqrt(b)-Math.sqrt(a)}return o};
+  const soft=cells=>{const g=Float32Array.from({length:cells*cells},()=>Math.random()),o=new Float32Array(n*n),f=t=>t*t*(3-2*t);for(let j=0,q=0;j<n;j++)for(let i=0;i<n;i++,q++){const x=i*cells/n,y=j*cells/n,X=x|0,Y=y|0,u=f(x-X),v=f(y-Y),G=(a,b)=>g[(b%cells)*cells+a%cells];o[q]=(G(X,Y)*(1-u)+G(X+1,Y)*u)*(1-v)+(G(X,Y+1)*(1-u)+G(X+1,Y+1)*u)*v}return o};
+  const w1=layer(9),w2=layer(23),w3=layer(64),s1=soft(5),s2=soft(11),s3=soft(27),s4=soft(70),d=new Uint8Array(n*n*4);
+  for(let q=0;q<n*n;q++){const warp=.5+s3[q];const web=Math.max(1-w1[q]*3.1*warp,(1-w2[q]*2.6*warp)*.86),pat=s1[q]*.45+s2[q]*.3+s3[q]*.17+s4[q]*.08;
+    d[q*4]=Math.max(0,Math.min(1,web*.8+s4[q]*.2))*255;d[q*4+1]=Math.max(0,Math.min(1,(pat-.5)*1.7+.5))*255;d[q*4+2]=Math.max(0,Math.min(1,.25+w3[q]*1.3*.6+s4[q]*.4))*255;d[q*4+3]=255}
+  uni.froth={value:tile(n,d)}}
+uni.splash={value:new THREE.Vector4(0,0,99,0)};
+const noise=`
+uniform sampler2D grain;
+float n2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
+float fbm(vec2 p,int o){float a=.5,s=0.;for(int i=0;i<6;i++){if(i>=o)break;s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}`;
+const sky=`
+uniform vec3 sun;
+vec3 skyBase(vec3 d){
+  float h=max(d.y,0.),s=max(dot(d,sun),0.),side=dot(normalize(d.xz+1e-5),normalize(sun.xz))*.5+.5;
+  vec3 horizon=mix(vec3(.40,.24,.34),vec3(1.15,.36,.075),pow(side,2.));
+  vec3 mid=mix(vec3(.20,.18,.33),vec3(.62,.20,.20),side*side);
+  vec3 c=mix(horizon,mid,smoothstep(0.,.2,h));c=mix(c,vec3(.10,.12,.30),smoothstep(.10,.42,h));c=mix(c,vec3(.035,.06,.17),smoothstep(.4,1.,h));
+  return c+vec3(1.,.42,.12)*(pow(s,7.)*.32+pow(s,60.)*.55)+vec3(1.,.75,.4)*pow(s,500.)*1.6;}
+vec3 skyFull(vec3 d,float t){
+  vec3 c=skyBase(d);float s=max(dot(d,sun),0.);
+  c+=vec3(20.,10.,3.)*smoothstep(.99955,.9997,s);
+  if(d.y>.0){
+    vec2 p=d.xz/(d.y+.09);p+=vec2(t*.01,0.);
+    vec2 sd=normalize(sun.xz)*.28;
+    float a=fbm(p*vec2(.55,1.05),6),b=fbm((p+sd)*vec2(.55,1.05),4);
+    float cov=smoothstep(.46,.74,a),lit=clamp((a-b)*3.4+.45,0.,1.);
+    vec3 cl=mix(vec3(.17,.11,.2),vec3(1.5,.58,.24),lit*(.35+.65*pow(s,1.5)));
+    cl+=vec3(2.2,1.,.4)*pow(s,24.)*(1.-cov)*1.2;
+    c=mix(c,cl,cov*smoothstep(.0,.07,d.y)*.9);
+    float w=smoothstep(.5,.85,fbm(p*vec2(.35,2.6)+31.,5));c=mix(c,vec3(1.35,.55,.36)*(.45+.8*pow(s,2.)),w*.45*smoothstep(.03,.2,d.y));}
+  float az=atan(d.x,-d.z);                                 // headlands on the shore side
+  float hill=.035+.045*n2(vec2(az*4.,3.))+.018*n2(vec2(az*17.,8.));hill*=smoothstep(1.25,1.9,abs(az));
+  c=mix(c,mix(vec3(.10,.08,.14),horizonTint(),.35),smoothstep(.003,-.001,d.y-hill)*step(-.0,hill-.002));
+  return c;}`.replace('vec3 skyFull','vec3 horizonTint(){return vec3(.42,.24,.3);}\nvec3 skyFull');
+export const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{sun:uni.sun,time:uni.time,grain:uni.grain},
+  vertexShader:`varying vec3 d;void main(){d=position;gl_Position=(projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.)).xyww;}`,
+  fragmentShader:`uniform float time;varying vec3 d;${noise}${sky}void main(){gl_FragColor=vec4(skyFull(normalize(d),time),1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  }`});
+// Each sheet draws one wave: position = (x offset, part, t) with part 0 water in front, 1 face, 2 back, 3 water behind.
+// q.x runs out to sea and up the faces, q.y is 0 trough, 1 crest, more on the back, q.z is relative height.
+export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:tube,forceSinglePass:true,defines:tube?{TUBE:1}:{},
+  uniforms:{...uni,wv:{value:new THREE.Vector4()},zb:{value:0},vary:{value:1},big:{value:0}},
+  vertexShader:`uniform float time,zb,vary,big;uniform vec4 wv;varying vec3 p,q,n;   // wv: crest z, height, phase, front edge
+  float chop(float x,float z,float t){return .055*sin(x*.9+z*.7+t*1.3)+.04*sin(x*-1.7+z*1.3+t*1.9)+.03*sin(x*2.9+z*2.3+t*2.6);}
+  float size(float x){return wv.y*(1.+vary*(.2*sin(x*.017+wv.z)+.1*sin(x*.041+wv.z*2.3)));}
+  void main(){
+  #ifdef TUBE
+    vec4 w=modelMatrix*vec4(position,1.);float k=uv.y,H=size(w.x)/5.;
+    w.z=wv.x+(position.z+2.)*H*(1.+.30*big*smoothstep(0.,.7,k));w.y=(position.y+.55*big*sin(3.14159*min(1.,k*1.15)))*H;   // giants throw further out and rounder
+    w.z+=.16*k*sin(w.x*.8+time*1.7);w.y+=.22*k*k*sin(w.x*1.3-time*2.1)+chop(w.x,w.z,time)*(1.-k);
+    p=w.xyz;q=vec3(-wv.x+wv.y+uv.x,uv.y,1.);n=normal;
+  #else
+    vec4 w=vec4(position.x+modelMatrix[3].x,0.,0.,1.);float t=position.z,H=size(w.x),W=${FACE.toFixed(2)}*H,B=${BACK.toFixed(2)}*H,y=0.,u=0.,dz=0.,r=0.;
+    if(position.y<.5)w.z=mix(wv.w,wv.x+W,t);
+    else if(position.y<1.5){u=t;w.z=wv.x+W*(1.-t);y=H*pow(t,2.2);dz=-H*2.2/W*pow(t,1.2);r=t;}
+    else if(position.y<2.5){u=1.+t*1.4;w.z=wv.x-B*t;y=H*(.5+.5*cos(3.14159*t));dz=H*1.5708/B*sin(3.14159*t);r=1.-t;}
+    else{u=2.6;w.z=mix(wv.x-B,zb,t);}
+    float dx=(size(w.x+.5)-H)*2.*(position.y<1.5?r*r:r);
+    w.y=y+chop(w.x,w.z,time);
+    if(position.y>1.5&&position.y<2.5)w.y+=.05*H*sin(w.x*.31+time*.4)*sin(w.x*.83-time*.7)*sin(3.14159*t)*(1.-t);
+    p=w.xyz;q=vec3(-w.z+y,u,r);n=normalize(vec3(-dx,1.,-dz));
+  #endif
+    gl_Position=projectionMatrix*viewMatrix*w;}`,
+  fragmentShader:`uniform float time;uniform vec4 rider;varying vec3 p,q,n;${noise}${sky}
+  uniform sampler2D ripple,froth;uniform vec4 splash;
+  vec3 rip(vec2 c){return (texture2D(ripple,c).xyz-.5)*6.;}
+  void main(){
+    vec3 V=normalize(cameraPosition-p),N=normalize(n);float dist=distance(cameraPosition,p);
+    #ifndef TUBE
+      if(N.y<0.)N=-N;
+    #endif
+    bool back=dot(N,V)<0.;
+    vec3 T=vec3(1,0,0),S=normalize(cross(N,T));
+    float up=q.y,steep=smoothstep(.15,.95,q.z);
+    vec2 a=vec2(p.x,q.x-time*4.5);                      // water is drawn in and up the face
+    // three sizes of ripple drifting across each other; mipmaps calm them with distance
+    vec3 r1=rip(a/9.5+vec2(time*.012,0.)),r2=rip(vec2(a.y*.31-a.x*.95,a.x*.31+a.y*.95)/3.4+vec2(0.,time*.045)),r3=dist<40.?rip(vec2(a.x*.8+a.y*.6,a.y*.8-a.x*.6)/1.15+vec2(time*.06,time*.05)):vec3(0.);
+    vec2 g=r1.xy*.125+vec2(r2.x*.95+r2.y*-.31,r2.y*.95+r2.x*.31)*.085+vec2(r3.x*.8-r3.y*.6,r3.y*.8+r3.x*.6)*.05*(1.-smoothstep(12.,40.,dist));
+    g.x*=1.-.35*steep;                                         // the face is drawn smooth lengthwise
+    float w0=clamp(.5+r1.z*.17+r2.z*.07,0.,1.);
+    vec3 M=normalize(N-(T*g.x+S*g.y)*mix(1.,.72,steep));if(back)M=-M;
+    float nv=max(dot(M,V),0.);
+    float F=.02+.98*pow(1.-nv,5.);F=min(F,.86);
+    vec3 R=reflect(-V,M);R.y=abs(R.y)+.015;R=normalize(R);
+    vec3 refl=skyBase(R);
+    float rc=F>.05?smoothstep(.45,.7,fbm(R.xz/(R.y+.12)*vec2(.55,1.05),2)*1.17):0.;refl=mix(refl,refl*vec3(.62,.5,.6)+vec3(.12,.04,.02),rc*.55);
+    float glint=pow(max(dot(R,sun),0.),420.)*9.+pow(max(dot(R,sun),0.),60.)*.9;
+    // body colour: thin water near the crest lets the low sun through
+    float thin=smoothstep(.35,1.,q.z);
+    vec3 body=mix(vec3(.004,.030,.045),vec3(.010,.105,.115),steep);
+    body=mix(body,vec3(.022,.215,.185),thin*(.35+.8*w0));
+    float through=pow(max(dot(-V,normalize(sun+vec3(0,.12,0))),0.),3.);
+    body+=vec3(.26,.24,.05)*thin*thin*(.08+through)*(.3+w0);
+    #ifdef TUBE
+      body=mix(vec3(.03,.24,.22),vec3(.30,.52,.32),through)*(.5+w0);body+=vec3(.3,.13,.03)*pow(through,3.);body*=.8;
+    #endif
+    vec3 c=mix(body,refl,F)+vec3(1.,.62,.3)*glint*(.35+F);
+    // foam: a web of filaments that thickens into solid white toward the crest and wherever something has hit the water
+    vec2 fp=a*vec2(.115,mix(.115,.062,steep))+g*.012;
+    vec4 f1=texture2D(froth,fp),f2=texture2D(froth,fp*2.7+vec2(.37,time*.004));float patchy=texture2D(froth,a*vec2(.021,.013)+.2).g;
+    float web=f1.r*.62+f2.r*.38,cover=(.10+.34*steep)*smoothstep(.34,.72,patchy)+.05,cr2=f2.g;
+    #ifndef TUBE
+      float cr=up>.6&&up<2.5?fbm(vec2(p.x*.75,time*.5),3)*1.07:.5;
+      cover+=smoothstep(.80,1.06,up+(cr-.5)*.34+(cr2-.5)*.14)*(1.-smoothstep(1.1,2.1,up)*.8)*step(up,2.5)*1.15;
+      if(splash.w>.01){vec2 sd=p.xz-splash.xy;float sr=length(sd),R1=.7+splash.z*1.9,k=splash.w*exp(-splash.z*.55);cover+=k*(1.-smoothstep(R1*.55,R1,sr+(f1.g-.5)*1.4))+k*.8*(1.-smoothstep(.0,.35,abs(sr-R1*1.25)))*exp(-splash.z*1.6);}
+      float foam=smoothstep(1.02-cover,1.30-cover,web+.12*f2.b);
+      float sh=(1.-smoothstep(0.,.62,length((p.xz-rider.xz)*vec2(.62,1.))))*(1.-smoothstep(0.,2.6,rider.w));c*=1.-.62*sh;
+    #else
+      float fr=fbm(vec2(p.x*1.6,q.x*.5-time*2.5),5);
+      float foam=max(smoothstep(.78,1.05,web+cover*.6),smoothstep(.62,1.05,q.y+(fr-.5)*.7+(web-.5)*.35));
+    #endif
+    foam=clamp(foam,0.,1.);
+    float gr=mix(f2.b,texture2D(froth,fp*6.1).b,.5);
+    vec3 fc=mix(vec3(.36,.36,.47),vec3(1.,.74,.56),.45+.5*max(dot(M,normalize(sun+vec3(0,.6,.5))),0.))*(.50+.80*gr)*(.66+.62*f1.g);
+    c=mix(c,c*.55+vec3(.05,.22,.20),clamp((cover-.12)*.55,0.,.5)*(1.-foam));
+    c=mix(c,fc,foam*(.74+.26*gr));
+    vec3 hz=skyBase(normalize(vec3(-V.x,.012,-V.z)));
+    c=mix(c,hz,1.-exp(-pow(dist/210.,1.5)));
+    float al=1.;
+    #ifdef TUBE
+      al=mix(.88,1.,foam)*(1.-smoothstep(.9,1.02,q.y+(fr-.5)*.4)*.85);
+    #endif
+    gl_FragColor=vec4(c,al);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`})}
+// foam trail left by the board
+export const wakeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,uniforms:{grain:uni.grain},
+  vertexShader:`attribute vec2 a;varying vec2 q;varying vec3 p;void main(){q=a;p=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 q;varying vec3 p;${noise}void main(){float f=fbm(p.xz*vec2(3.2,3.2),4),e=abs(q.y);
+   float g=fbm(p.xz*vec2(9.,9.)+5.,3),ew=e+(f-.5)*.9;float m=smoothstep(.40,.66,f*.55+g*.45+.24*smoothstep(.3,.7,ew)*(1.-smoothstep(.7,1.05,ew))+.12*smoothstep(.8,1.,q.x)-.16*(1.-q.x));
+   gl_FragColor=vec4(vec3(.98,.80,.68)*(.7+.5*f),m*(1.-smoothstep(.6,1.,ew))*(1.-smoothstep(.85,1.,e))*smoothstep(0.,.5,q.x)*(1.-smoothstep(.94,1.,q.x))*.7);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+  }`});

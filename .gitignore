@@ -1,0 +1,4 @@
+node_modules/
+package*.json
+blender/surf.glb
+blender/*.blend1
