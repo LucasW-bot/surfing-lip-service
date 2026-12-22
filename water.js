@@ -8,9 +8,9 @@ const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7+seed*74.7)*43758.5453;return 
 const FLAT=i=>13+rnd(i,3)*11;
 export function newSea(){seed=Math.random()*100;list=new Map()}
 export function wave(i){let w=list.get(i);if(w)return w;
-  const r=rnd(i,1),q=rnd(i,2),giant=i!==0&&((i%5)+5)%5===2,h=i===0?4.6:giant?7.8+q*.9:r<.4?2.4+q*1.0:3.3+q*2.6;   // every fifth wave is a 20 to 30 footer
+  const r=rnd(i,1),q=rnd(i,2),giant=i!==0&&((i%5)+5)%5===2,mega=((i%10)+10)%10===7,h=i===0?4.6:mega?15.1+q*.5:giant?7.8+q*.9:r<.4?2.4+q*1.0:3.3+q*2.6;   // every fifth wave is a 20 to 30 footer, and every second one of those is a 50 footer
   const step=(a,b,f)=>BACK*1.3*a+f+FACE*1.3*b+2;
-  w={i,h,giant,vary:giant?.28:1,ph:rnd(i,4)*6.28,z:0};if(i>0){const p=wave(i-1);w.z=p.z-step(p.h,h,FLAT(i))}else if(i<0){const n=wave(i+1);w.z=n.z+step(h,n.h,FLAT(i+1))}
+  w={i,h,giant,mega,vary:mega?.12:giant?.28:1,ph:rnd(i,4)*6.28,z:0};if(i>0){const p=wave(i-1);w.z=p.z-step(p.h,h,FLAT(i))}else if(i<0){const n=wave(i+1);w.z=n.z+step(h,n.h,FLAT(i+1))}
   w.zf=w.z+FACE*1.3*h+2;list.set(i,w);return w}
 export const backEdge=w=>wave(w.i+1).zf;
 export function waveAt(z,i=0){while(z>=wave(i).zf)i--;while(z<backEdge(wave(i)))i++;return wave(i)}
@@ -20,7 +20,7 @@ export function height(w,x,z){const H=size(w,x);if(z>=w.z){const u=Math.max(0,1-
 // angle of the surface, positive where it rises going out to sea
 export function slope(w,x,z){const H=size(w,x);if(z>=w.z)return Math.atan(2.2/FACE*Math.pow(Math.max(0,1-(z-w.z)/(FACE*H)),1.2));
   return -Math.atan(Math.PI*.5/BACK*Math.sin(Math.PI*Math.min(1,(w.z-z)/(BACK*H))))}
-export const uni={time:{value:0},rider:{value:new THREE.Vector4()},sun:{value:new THREE.Vector3(.55,.085,-.83).normalize()},grain:{value:null}};
+export const uni={time:{value:0},rider:{value:new THREE.Vector4()},sun:{value:new THREE.Vector3(.55,.085,-.83).normalize()},grain:{value:null},night:{value:0}};
 export function chop(x,z,t){return .055*Math.sin(x*.9+z*.7+t*1.3)+.04*Math.sin(x*-1.7+z*1.3+t*1.9)+.03*Math.sin(x*2.9+z*2.3+t*2.6)}
 const G=256,gd=new Uint16Array(G*G);for(let i=0;i<G*G;i++)gd[i]=THREE.DataUtils.toHalfFloat(Math.random());
 const grain=new THREE.DataTexture(gd,G,G,THREE.RedFormat,THREE.HalfFloatType);grain.wrapS=grain.wrapT=THREE.RepeatWrapping;grain.magFilter=grain.minFilter=THREE.LinearFilter;grain.needsUpdate=true;
@@ -50,17 +50,43 @@ uniform sampler2D grain;
 float n2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
 float fbm(vec2 p,int o){float a=.5,s=0.;for(int i=0;i<6;i++){if(i>=o)break;s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}`;
 const sky=`
-uniform vec3 sun;
-vec3 skyBase(vec3 d){
+uniform vec3 sun;uniform float night;
+vec3 tint(vec3 warm,vec3 cool){return mix(warm,cool,night);}
+const vec3 BAND=vec3(.543,.543,.640);                      // the galaxy lies across the sky, square to this
+vec3 galaxyBase(vec3 d){float h=max(d.y,0.),s=max(dot(d,sun),0.),side=dot(normalize(d.xz+1e-5),normalize(sun.xz))*.5+.5,b=dot(d,BAND)+.10;
+  vec3 c=mix(mix(vec3(.05,.07,.20),vec3(.26,.10,.38),side*side),vec3(.035,.035,.14),smoothstep(0.,.32,h));c=mix(c,vec3(.010,.012,.05),smoothstep(.25,1.,h));
+  c+=mix(vec3(.10,.16,.48),vec3(.52,.16,.50),smoothstep(-.4,.7,dot(d,normalize(sun))))*exp(-b*b*16.)*.34;
+  return c+vec3(.22,.42,.95)*(pow(s,9.)*.30+pow(s,70.)*.45);}
+vec3 skyBase(vec3 d){if(night>.5)return galaxyBase(d);
   float h=max(d.y,0.),s=max(dot(d,sun),0.),side=dot(normalize(d.xz+1e-5),normalize(sun.xz))*.5+.5;
   vec3 horizon=mix(vec3(.40,.24,.34),vec3(1.15,.36,.075),pow(side,2.));
   vec3 mid=mix(vec3(.20,.18,.33),vec3(.62,.20,.20),side*side);
   vec3 c=mix(horizon,mid,smoothstep(0.,.2,h));c=mix(c,vec3(.10,.12,.30),smoothstep(.10,.42,h));c=mix(c,vec3(.035,.06,.17),smoothstep(.4,1.,h));
   return c+vec3(1.,.42,.12)*(pow(s,7.)*.32+pow(s,60.)*.55)+vec3(1.,.75,.4)*pow(s,500.)*1.6;}
+float stars(vec3 d,float n,float keep,float t){vec3 a=abs(d);vec2 u=a.x>a.y&&a.x>a.z?d.yz/d.x:a.y>a.z?d.xz/d.y:d.xy/d.z;float f=a.x>a.y&&a.x>a.z?1.:a.y>a.z?2.:3.;u=u*n+f*37.+step(0.,d.x+d.y*.01)*61.;
+  vec2 i=floor(u),q=fract(u)-.5;vec3 r=fract(sin(vec3(dot(i,vec2(127.1,311.7)),dot(i,vec2(269.5,183.3)),dot(i,vec2(419.2,371.9))))*43758.5453);
+  float m=length(q-(r.xy-.5)*.7);return step(keep,r.z)*smoothstep(.11,.0,m)*(.35+pow((r.z-keep)/(1.-keep),3.)*2.6)*(.75+.25*sin(t*(1.5+r.x*3.)+r.y*40.));}
+vec3 galaxy(vec3 d,float t){vec3 c=galaxyBase(d);
+  float b=dot(d,BAND)+.10;vec3 e=normalize(cross(BAND,vec3(0.,0.,1.))),g=cross(BAND,e);vec2 p=vec2(atan(dot(d,e),dot(d,g))*2.6,b*4.);
+  float a=fbm(p*1.3+3.,6),l=fbm(p*vec2(2.1,3.4)+17.,6),core=exp(-pow(b*3.6+(a-.5)*1.1,2.)),wide=exp(-b*b*7.);
+  vec3 arm=mix(vec3(.16,.30,.95),vec3(1.05,.30,.85),smoothstep(.35,.68,a));arm=mix(arm,vec3(1.05,.72,.72),core*core*.45);
+  c+=arm*(core*.50+wide*.15)*smoothstep(.26,.74,a);c*=1.-.78*core*smoothstep(.48,.66,l);                            // glowing arms, cut by dust lanes
+  c+=vec3(.05,.42,.42)*smoothstep(.55,.85,fbm(p*.8+41.,5))*.55;
+  float st=stars(d,60.,.90,t)*1.5+stars(d,120.,.86,t)*.75+stars(d,200.,.80,t)*.4*(.4+wide*1.6);c+=st*mix(vec3(.75,.85,1.25),vec3(1.2,.95,.8),fbm(d.xz*9.,2));
+  // a ringed planet, half risen
+  vec3 P=normalize(sun+vec3(.0,.10,.0)),px=normalize(cross(vec3(0.,1.,0.),P)),py=cross(P,px);vec2 q=vec2(dot(d,px),dot(d,py))/.115;
+  if(dot(d,P)>0.){float R=length(q);vec2 k=vec2(q.x*.94-q.y*.34,q.x*.34+q.y*.94);float ring=length(k*vec2(1.,4.2)),aa=.02,ro=smoothstep(1.32,1.36,ring)*(1.-smoothstep(2.08,2.14,ring))*(.5+.5*sin(ring*34.)*sin(ring*13.+1.));
+    vec3 rc=vec3(.85,.72,1.15)*(.35+.65*smoothstep(1.3,1.9,ring));
+    if(R<1.+aa){float z=sqrt(max(0.,1.-R*R));vec3 n=vec3(q,z);float lit=smoothstep(-.25,.95,dot(n,normalize(vec3(-.55,.55,.62)))),bd=k.y*5.+(fbm(k*vec2(1.6,5.)+9.,4)-.5)*2.2;
+      vec3 pc=mix(vec3(.20,.42,.95),vec3(.92,.50,.85),.5+.5*sin(bd*2.1));pc=mix(pc,vec3(.95,.90,1.05),.35*smoothstep(.3,1.,sin(bd*5.)));
+      pc=pc*(.05+1.15*lit)+vec3(.25,.45,1.1)*pow(1.-z,3.)*lit;c=mix(c,pc,1.-smoothstep(1.-aa,1.+aa,R));}
+    else c+=vec3(.20,.35,.95)*exp(-(R-1.)*5.)*.35;
+    if(R>1.||k.y<0.)c=mix(c,rc,ro*.8);}
+  return mix(galaxyBase(d),c,smoothstep(-.01,.10,d.y)*.85+.15);}
 vec3 skyFull(vec3 d,float t){
-  vec3 c=skyBase(d);float s=max(dot(d,sun),0.);
-  c+=vec3(20.,10.,3.)*smoothstep(.99955,.9997,s);
-  if(d.y>.0){
+  vec3 c=night>.5?galaxy(d,t):skyBase(d);float s=max(dot(d,sun),0.);
+  if(night<.5)c+=vec3(20.,10.,3.)*smoothstep(.99955,.9997,s);
+  if(d.y>.0&&night<.5){
     vec2 p=d.xz/(d.y+.09);p+=vec2(t*.01,0.);
     vec2 sd=normalize(sun.xz)*.28;
     float a=fbm(p*vec2(.55,1.05),6),b=fbm((p+sd)*vec2(.55,1.05),4);
@@ -71,9 +97,9 @@ vec3 skyFull(vec3 d,float t){
     float w=smoothstep(.5,.85,fbm(p*vec2(.35,2.6)+31.,5));c=mix(c,vec3(1.35,.55,.36)*(.45+.8*pow(s,2.)),w*.45*smoothstep(.03,.2,d.y));}
   float az=atan(d.x,-d.z);                                 // headlands on the shore side
   float hill=.035+.045*n2(vec2(az*4.,3.))+.018*n2(vec2(az*17.,8.));hill*=smoothstep(1.25,1.9,abs(az));
-  c=mix(c,mix(vec3(.10,.08,.14),horizonTint(),.35),smoothstep(.003,-.001,d.y-hill)*step(-.0,hill-.002));
-  return c;}`.replace('vec3 skyFull','vec3 horizonTint(){return vec3(.42,.24,.3);}\nvec3 skyFull');
-export const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{sun:uni.sun,time:uni.time,grain:uni.grain},
+  c=mix(c,mix(tint(vec3(.10,.08,.14),vec3(.015,.015,.05)),horizonTint(),.35),smoothstep(.003,-.001,d.y-hill)*step(-.0,hill-.002));
+  return c;}`.replace('vec3 skyFull','vec3 horizonTint(){return tint(vec3(.42,.24,.3),vec3(.10,.07,.22));}\nvec3 skyFull');
+export const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{sun:uni.sun,night:uni.night,time:uni.time,grain:uni.grain},
   vertexShader:`varying vec3 d;void main(){d=position;gl_Position=(projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.)).xyww;}`,
   fragmentShader:`uniform float time;varying vec3 d;${noise}${sky}void main(){gl_FragColor=vec4(skyFull(normalize(d),time),1.);
   #include <tonemapping_fragment>
@@ -129,20 +155,20 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     float F=.02+.98*pow(1.-nv,5.);F=min(F,.86);
     vec3 R=reflect(-V,M);R.y=abs(R.y)+.015;R=normalize(R);
     vec3 refl=skyBase(R);
-    float rc=F>.05?smoothstep(.45,.7,fbm(R.xz/(R.y+.12)*vec2(.55,1.05),2)*1.17):0.;refl=mix(refl,refl*vec3(.62,.5,.6)+vec3(.12,.04,.02),rc*.55);
+    float rc=F>.05?smoothstep(.45,.7,fbm(R.xz/(R.y+.12)*vec2(.55,1.05),2)*1.17):0.;refl=mix(refl,refl*vec3(.62,.5,.6)+tint(vec3(.12,.04,.02),vec3(.02,.05,.13)),rc*.55);
     float glint=pow(max(dot(R,sun),0.),420.)*9.+pow(max(dot(R,sun),0.),60.)*.9;
     // body colour: thin water near the crest lets the low sun through
     float thin=smoothstep(.35,1.,q.z);
     vec3 body=mix(vec3(.004,.030,.045),vec3(.010,.105,.115),steep);
     body=mix(body,vec3(.022,.215,.185),thin*(.35+.8*w0));
     float through=pow(max(dot(-V,normalize(sun+vec3(0,.12,0))),0.),3.);
-    body+=vec3(.26,.24,.05)*thin*thin*(.08+through)*(.3+w0);
+    body=mix(body,body*vec3(.75,.62,1.25)+vec3(.004,.004,.02),night);body+=tint(vec3(.26,.24,.05),vec3(.06,.20,.42))*thin*thin*(.08+through)*(.3+w0);
     #ifdef TUBE
       vec3 face=body;float edge=smoothstep(.45,1.,q.y);
-      body=mix(vec3(.008,.085,.105),vec3(.022,.20,.185),.35+.65*edge)*(.45+w0)+vec3(.16,.22,.08)*through*(.12+.88*edge)+vec3(.26,.11,.03)*pow(through,3.)*edge;
-      body=mix(face*.8,body,smoothstep(.0,.30,q.y));
+      body=mix(vec3(.008,.085,.105),vec3(.022,.20,.185),.35+.65*edge)*(.45+w0)+tint(vec3(.16,.22,.08),vec3(.05,.16,.38))*through*(.12+.88*edge)+tint(vec3(.26,.11,.03),vec3(.14,.06,.34))*pow(through,3.)*edge;
+      body=mix(body,body*vec3(.8,.66,1.3),night);body=mix(face*.8,body,smoothstep(.0,.30,q.y));
     #endif
-    vec3 c=mix(body,refl,F)+vec3(1.,.62,.3)*glint*(.35+F);
+    vec3 c=mix(body,refl,F)+tint(vec3(1.,.62,.3),vec3(.20,.34,.75))*glint*(.35+F);
     // foam: a web of filaments that thickens into solid white toward the crest and wherever something has hit the water
     vec2 fp=a*vec2(.115,mix(.115,.062,steep))+g*.012;
     vec4 f1=texture2D(froth,fp),f2=texture2D(froth,fp*2.7+vec2(.37,time*.004));float patchy=texture2D(froth,a*vec2(.021,.013)+.2).g;
@@ -162,7 +188,7 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     #endif
     foam=clamp(foam,0.,1.);
     float gr=mix(f2.b,texture2D(froth,fp*6.1).b,.5);
-    vec3 fc=mix(vec3(.36,.36,.47),vec3(1.,.74,.56),.45+.5*max(dot(M,normalize(sun+vec3(0,.6,.5))),0.))*(.50+.80*gr)*(.66+.62*f1.g);
+    vec3 fc=mix(tint(vec3(.36,.36,.47),vec3(.13,.24,.56)),tint(vec3(1.,.74,.56),vec3(.48,.82,1.12)),.45+.5*max(dot(M,normalize(sun+vec3(0,.6,.5))),0.))*(.50+.80*gr)*(.66+.62*f1.g);
     c=mix(c,c*.55+vec3(.05,.22,.20),clamp((cover-.12)*.55,0.,.5)*(1.-foam));
     c=mix(c,fc,foam*(.74+.26*gr));
     vec3 hz=skyBase(normalize(vec3(-V.x,.012,-V.z)));
@@ -176,17 +202,17 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     #include <colorspace_fragment>
   }`})}
 // foam trail left by the board
-export const wakeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,uniforms:{grain:uni.grain},
+export const wakeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,uniforms:{grain:uni.grain,night:uni.night},
   vertexShader:`attribute vec2 a;varying vec2 q;varying vec3 p;void main(){q=a;p=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 q;varying vec3 p;${noise}void main(){float f=fbm(p.xz*vec2(3.2,3.2),4),e=abs(q.y);
+  fragmentShader:`uniform float night;varying vec2 q;varying vec3 p;${noise}void main(){float f=fbm(p.xz*vec2(3.2,3.2),4),e=abs(q.y);
    float g=fbm(p.xz*vec2(9.,9.)+5.,3),ew=e+(f-.5)*.9;float m=smoothstep(.40,.66,f*.55+g*.45+.24*smoothstep(.3,.7,ew)*(1.-smoothstep(.7,1.05,ew))+.12*smoothstep(.8,1.,q.x)-.16*(1.-q.x));
-   gl_FragColor=vec4(vec3(.98,.80,.68)*(.7+.5*f),m*(1.-smoothstep(.6,1.,ew))*(1.-smoothstep(.85,1.,e))*smoothstep(0.,.5,q.x)*(1.-smoothstep(.94,1.,q.x))*.7);
+   gl_FragColor=vec4(mix(vec3(.98,.80,.68),vec3(.42,.80,1.15),night)*(.7+.5*f),m*(1.-smoothstep(.6,1.,ew))*(1.-smoothstep(.85,1.,e))*smoothstep(0.,.5,q.x)*(1.-smoothstep(.94,1.,q.x))*.7);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }`});
 
 // the churning mound of whitewater under a landing lip. uv: x across it (0 wave side, 1 beach side), y fades the ends
-export const boilMat=new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,forceSinglePass:true,uniforms:{time:uni.time,grain:uni.grain,froth:uni.froth,sun:uni.sun,k:{value:1},z0:{value:0},reach:{value:1},wv:{value:new THREE.Vector4()},vary:{value:1}},
+export const boilMat=new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,forceSinglePass:true,uniforms:{time:uni.time,grain:uni.grain,froth:uni.froth,sun:uni.sun,night:uni.night,k:{value:1},z0:{value:0},reach:{value:1},wv:{value:new THREE.Vector4()},vary:{value:1}},
   vertexShader:`uniform float time,k,z0,reach,vary;uniform vec4 wv;uniform sampler2D grain;varying vec3 p,n;varying vec2 q;varying float lump;
   float nz(vec2 a){vec2 i=floor(a),f=a-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
   float bil(vec2 a){float v=abs(nz(a)*2.-1.);return 1.-v*v;}
@@ -195,10 +221,10 @@ export const boilMat=new THREE.ShaderMaterial({transparent:true,side:THREE.Doubl
     float r=s*uv.y*(.45+.75*b),e=.06,bx=(bump(w.x+.25,a)-b)*4.,ba=(bump(w.x,a+e)-b)/e;
     w.z=z0+H*reach+position.z*s*uv.y*(.9+.2*nz(vec2(w.x*.3,time*.8)));w.y=position.y*r-.12;
     n=normalize(vec3(-bx*.55,.35+position.y,(a-.5)*1.7-ba*.30));p=w.xyz;q=uv;lump=b;gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader:`uniform float time,k;uniform vec3 sun;uniform sampler2D froth;varying vec3 p,n;varying vec2 q;varying float lump;
+  fragmentShader:`uniform float time,k,night;uniform vec3 sun;uniform sampler2D froth;varying vec3 p,n;varying vec2 q;varying float lump;
   void main(){vec2 a=vec2(p.x+p.y*.35,p.z+p.y*1.1-time*1.3)*.17;vec4 f=texture2D(froth,a),g=texture2D(froth,a*2.7+vec2(.3,-time*.11)),t=texture2D(froth,a*6.3+vec2(.1,-time*.2));vec3 N=normalize(n+vec3((f.g-.5)*1.5+(t.g-.5)*.9,(g.g-.5)*.8,(g.g-.5)*1.5+(t.r-.5)*.9));
     float body=f.g*.5+g.g*.3+lump*.35,lit=max(dot(N,normalize(sun+vec3(0.,.55,.35))),0.),back=pow(max(dot(normalize(p-cameraPosition),sun),0.),4.);
-    vec3 c=mix(vec3(.34,.38,.46),vec3(1.05,.82,.66),lit*.75+.18)*(.55+.65*body)*(.8+.3*g.b)+vec3(.9,.45,.18)*back*.35*lump;
+    vec3 c=mix(vec3(.34,.38,.46),vec3(1.05,.82,.66),lit*.75+.18)*(.55+.65*body)*(.8+.3*g.b)+mix(vec3(.9,.45,.18),vec3(.2,.4,.95),night)*back*.35*lump;c*=mix(vec3(1.),vec3(.45,.82,1.22),night);
     float edge=min(q.x,1.-q.x)*4.;
     float cell=f.g*.45+g.g*.33+t.g*.22;c*=mix(vec3(.50,.60,.66),vec3(1.12),smoothstep(.28,.66,cell));float al=smoothstep(.34,.62,cell*.75+lump*.3+min(edge,1.)*.55-.36)*smoothstep(.02,.3,q.y)*k;if(al<.02)discard;gl_FragColor=vec4(c,al);
     #include <tonemapping_fragment>

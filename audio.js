@@ -78,6 +78,9 @@ export class Sound{
     else if(name==='stroke')this.burst('bandpass',500,1300,.8,.30,.34,.08,this.sfx,a);
     else if(name==='gull'){const n=2+Math.floor(Math.random()*3);for(let i=0;i<n;i++){const f=1150+Math.random()*300,d=i*.27+Math.random()*.03;this.beep('sawtooth',f,f*1.35,.055*a,.07,t+d,this.cave,b);this.beep('sawtooth',f*1.35,f*.72,.06*a,.2,t+d+.055,this.sfx,b)}}
     else if(name==='barrel')this.burst('lowpass',300,1400,.8,.5,.9,.4);
+    else if(name==='boost'){this.burst('bandpass',500+b*900,1500+b*1800,.9,.32,.28);this.beep('triangle',hz(45+b*19),hz(52+b*19),.10,.16)}
+    else if(name==='heart'){this.beep('sine',74,44,.42*a,.16);this.beep('sine',62,38,.34*a,.18,t+.17)}
+    else if(name==='bite'){this.burst('lowpass',900,120,.9,1,.5);this.beep('square',95,34,.4,.22);this.burst('highpass',1800,5000,.6,.5,.12,.005)}
     else if(name==='giant'){this.beep('sawtooth',hz(33),hz(33),.16,1.5,t,this.cave);this.beep('sine',hz(33),hz(32),.3,1.6);this.burst('lowpass',160,520,.8,.55,2.2,1.1)}
     else if(name==='end')[0,4,7,12].forEach((k,i)=>this.beep('triangle',hz(69+k),hz(69+k),.13,.6,t+i*.1));
     else if(name==='go')[0,7].forEach((k,i)=>this.beep('triangle',hz(69+k),hz(69+k),.13,.2,t+i*.09))}

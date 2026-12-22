@@ -3,6 +3,7 @@ import {uni,skyMat,water,wakeMat,boilMat,chop,newSea,wave,waveAt,backEdge,size,h
 import {loadSurfer} from './surfer.js';
 import {Others,Birds} from './life.js';
 import {Sound} from './audio.js';
+import {Shark} from './shark.js';
 const $=id=>document.getElementById(id),V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),{clamp,lerp,smoothstep}=THREE.MathUtils;
 const ease=(rate,dt)=>1-Math.exp(-rate*dt),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 
@@ -15,12 +16,17 @@ const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,1,.08,3000);
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<1?68:48;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1,48,32),skyMat);sky.frustumCulled=false;sky.renderOrder=5;scene.add(sky);
-{const s=new THREE.Scene();s.add(new THREE.Mesh(new THREE.SphereGeometry(5,48,32),new THREE.ShaderMaterial({side:THREE.BackSide,uniforms:skyMat.uniforms,
+const envs={},envScene=new THREE.Scene();
+{const s=envScene;s.add(new THREE.Mesh(new THREE.SphereGeometry(5,48,32),new THREE.ShaderMaterial({side:THREE.BackSide,uniforms:skyMat.uniforms,
   vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:skyMat.fragmentShader.replace('vec4(skyFull(normalize(d),time),1.)','vec4(min(skyFull(normalize(d.y<0.?vec3(d.x,-d.y*.3,d.z):d),time),vec3(5.))*(d.y<0.?vec3(.25,.42,.45):vec3(1.)),1.)').replace(/#include <(tonemapping|colorspace)_fragment>/g,'')})));
- const pm=new THREE.PMREMGenerator(renderer);scene.environment=pm.fromScene(s,.02).texture;scene.environmentIntensity=1.15}
+}
 const sun=new THREE.DirectionalLight(0xffa45c,4.2);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2,right:2,top:2,bottom:-2,near:.1,far:14});sun.shadow.bias=-.002;sun.shadow.normalBias=.03;
 const fill=new THREE.DirectionalLight(0xffd2b8,1.7);scene.add(sun,sun.target,fill,fill.target);
+// the sky sets the light: a warm sunset, or a galaxy over a dark sea with glowing foam
+function setSky(name){const n=name==='galaxy';uni.night.value=n?1:0;
+  if(!envs[name]){const pm=new THREE.PMREMGenerator(renderer);envs[name]=pm.fromScene(envScene,.02).texture}
+  scene.environment=envs[name];scene.environmentIntensity=n?1.9:1.15;sun.color.set(n?0x86a8ff:0xffa45c);sun.intensity=n?3.2:4.2;fill.color.set(n?0xb9b4ff:0xffd2b8);fill.intensity=n?1.9:1.7}
 
 // ---------- water ----------
 function sheet(xs,rows,mat){                                 // rows(i,x) -> [z,y,uvx,uvy]
@@ -67,9 +73,9 @@ tube.visible=false;tube.renderOrder=2;
 // ---------- spray ----------
 const PN=3600,pp=new Float32Array(PN*3),pv=new Float32Array(PN*3),pl=new Float32Array(PN),ps=new Float32Array(PN);let pi=0;
 const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));pg.setAttribute('life',new THREE.BufferAttribute(pl,1));pg.setAttribute('size',new THREE.BufferAttribute(ps,1));
-const points=new THREE.Points(pg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{h:{value:1}},
+const points=new THREE.Points(pg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{h:{value:1},night:uni.night},
   vertexShader:'attribute float life,size;uniform float h;varying float l,s;void main(){l=life;s=size;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=life>0.?clamp(size*(1.+(1.-life)*1.6)*h/-m.z,1.,h*.16):0.;}',
-  fragmentShader:`varying float l,s;void main(){float r=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.1,r)*min(1.,l*2.)*(s>.12?.16:.7);gl_FragColor=vec4(1.,.78,.62,a);
+  fragmentShader:`uniform float night;varying float l,s;void main(){float r=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.1,r)*min(1.,l*2.)*(s>.12?.16:.7);gl_FragColor=vec4(mix(vec3(1.,.78,.62),vec3(.5,.85,1.2),night),a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   }`}));points.frustumCulled=false;points.renderOrder=3;scene.add(points);
@@ -109,13 +115,14 @@ for(const k of['music','sfx'])$(k).onclick=()=>{snd.start();snd.toggle(k);labels
 document.addEventListener('visibilitychange',()=>{if(snd.ctx)document.hidden?snd.ctx.suspend():snd.ctx.resume()});
 
 // ---------- input ----------
-const map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',KeyA:'left',KeyD:'right',KeyW:'up',KeyS:'down',KeyZ:'grab',KeyX:'kick',Space:'hop',KeyQ:'camL',KeyE:'camR',ShiftLeft:'paddle',ShiftRight:'paddle'};
+const map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',KeyA:'left',KeyD:'right',KeyW:'up',KeyS:'down',KeyZ:'grab',KeyX:'kick',KeyF:'boost',Space:'hop',KeyQ:'camL',KeyE:'camR',ShiftLeft:'paddle',ShiftRight:'paddle'};
 const keys={},fresh={};
-function press(k,d){if(d&&!keys[k])fresh[k]=true;if(!d)fresh[k]=false;keys[k]=d}
+function press(k,d){if(d&&!keys[k]){fresh[k]=true;if(k==='boost'&&s.on)s.taps++}if(!d)fresh[k]=false;keys[k]=d}
 const letGo=()=>{for(const k in keys)press(k,false)};
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.code==='KeyC')resetCam();if(!e.repeat&&(e.code==='KeyM'||e.code==='KeyN'))$(e.code==='KeyM'?'music':'sfx').click();const k=map[e.code];if(k&&s.on){e.preventDefault();press(k,true)}});
 addEventListener('keyup',e=>{const k=map[e.code];if(k)press(k,false)});addEventListener('blur',letGo);
-for(const b of document.querySelectorAll('#pad button')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);press(b.dataset.k,true)};b.onpointerup=b.onpointercancel=()=>press(b.dataset.k,false)}
+for(const b of document.querySelectorAll('#pad button')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);b.classList.add('down');press(b.dataset.k,true)};b.onpointerup=b.onpointercancel=()=>{b.classList.remove('down');press(b.dataset.k,false)};b.oncontextmenu=e=>e.preventDefault()}
+const shark=new Shark(scene);
 const cam={yaw:0,pitch:.17,dist:6.6,lift:0,big:0,shake:0,side:-.5,tube:0,air:0,y:2,off:V(-3,2,6)};
 function resetCam(){cam.yaw=0;cam.pitch=.17;cam.dist=6.6}
 const cv=renderer.domElement;let drag=null;
@@ -128,20 +135,22 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.dist=clamp(cam.dist*Math.
 // ---------- game ----------
 let best=0;try{best=+localStorage.lipBest||0}catch(e){}
 let s,msgT=0;
+const touch=matchMedia('(pointer:coarse)').matches;
 function say(t,d=1.6){$('msg').textContent=t;msgT=d}
 // x along the wave, z out toward the beach (LIP..TROUGH is the face), h heading, v speed over the water
 function reset(){newSea();s={on:false,t:120,score:0,w:wave(0),H:4.6,top:0,ridden:0,paddle:false,x:0,z:2.4,y:0,h:0,v:12,turn:0,mode:'ride',vx:0,vy:0,vz:0,spin:0,flip:0,spinV:0,flipV:0,grab:0,kick:0,kicks:0,air:0,fromLip:false,
-  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,grow:0,rv:0,rs:0,ceil:0,laps:0,lapT:0,slip:V(),drop:'',grabKind:'',ten:0,shuv:0,inTube:0,warned:false,dir:1}}
+  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,grow:0,rv:0,rs:0,ceil:0,laps:0,lapT:0,slip:V(),drop:'',grabKind:'',ten:0,shuv:0,boost:0,kickV:0,taps:0,inTube:0,warned:false,dir:1,eaten:false,bite:0}}
 reset();
 function award(names,pts,sketchy){
   const key=names.join(' + '),kind=key.replace(/^\d+x /,''),n=s.seen[kind]||0;s.seen[kind]=n+1;
-  s.combo=s.comboT>0?s.combo+1:1;s.comboT=6;const m=Math.min(s.combo,8);snd.play(sketchy?'sketchy':'trick',1,m);const total=Math.round(pts/(1+n)*(sketchy?.5:1)*(.5+s.H/9))*m;   // bigger waves pay more
+  s.combo=s.comboT>0?s.combo+1:1;s.comboT=6;const m=Math.min(s.combo,8);snd.play(sketchy?'sketchy':'trick',1,m);shark.shake(sketchy?1:2.5);const total=Math.round(pts/(1+n)*(sketchy?.5:1)*(.5+s.H/9))*m;   // bigger waves pay more
   s.score+=total;
   say((sketchy?'Sketchy ':'')+key+'\n+'+total+(m>1?'  (x'+m+')':''))}
 function wipe(why){if(s.mode==='air'){s.yawOff=wrap(s.spin*Math.PI/180);s.rollOff=wrap(s.flip*Math.PI/180)}snd.play('wipe');
   {const air=s.mode==='air',c=Math.cos(s.h),n=Math.sin(s.h),vel=air?V(s.vx*.8,Math.min(s.vy*.75,1),s.vz+.5):V(s.v*c*.85,2.2,s.v*n*.7+(why.includes('lip')?4:1));
    s.crash={vel,spin:V(n*3+R(2)+(air?-s.flipV*.012:0),R(3)+(air?s.spinV*.012:0),-c*(5+Math.random()*3))};cam.shake=1}
-  s.mode='wipe';s.wipe=WIPE;s.ceil=s.laps=s.ten=s.shuv=0;s.drop='';s.combo=0;s.comboT=0;s.inTube=0;say('Wipeout!\n'+why);splash(s.x,s.z,1);crown(V(s.x,surf(s.x,s.z),s.z),1)}
+  s.mode='wipe';s.wipe=WIPE;s.ceil=s.laps=s.ten=s.shuv=s.boost=0;s.drop='';s.combo=0;s.comboT=0;s.inTube=0;say('Wipeout\n'+why);splash(s.x,s.z,1);crown(V(s.x,surf(s.x,s.z),s.z),1)}
+const MPH=2.237,topSpeed=()=>(40+10*clamp(s.H/14.4,0,1))/MPH;                       // the bigger the wave, the faster it lets you go
 const feet=h=>Math.round(h*3.281);
 const WIPE=2.9;
 const near=(a,step)=>Math.round(a/step)*step;
@@ -164,21 +173,29 @@ function takeoff(vy,lip){const sl=slope(s.w,s.x,s.z);snd.play(lip?'launch':'hop'
   s.spin=s.flip=s.spinV=s.flipV=s.grab=s.kick=s.kicks=0;s.lipH=s.h;for(const k of['up','down','left','right'])fresh[k]=false;burst(V(s.x,s.y,s.z),lip?60:22,lip?5:3,V(s.vx*.5,0,0))}
 function step(dt){
   s.t-=dt;
-  if(s.t<=0&&s.mode!=='air'){s.on=false;s.t=0;snd.finish();snd.play('end');best=Math.max(best,s.score);try{localStorage.lipBest=best}catch(e){}
-    $('info').innerHTML='<p style="font-size:24px">Score '+s.score+'<br>Best '+best+'<br>Biggest wave '+feet(s.top)+' ft</p>';$('go').textContent='Again';$('menu').style.display='flex';$('pad').className='';$('msg').textContent='';letGo();return}
+  if(s.bite>0){s.bite-=dt;s.wipe=Math.max(s.wipe,1.5);if(s.bite<=0)s.t=0}
+  if(s.t<=0&&(s.mode!=='air'||s.eaten)){s.on=false;s.t=0;shark.on=false;shark.bite=0;snd.finish();snd.play('end');best=Math.max(best,s.score);try{localStorage.lipBest=best}catch(e){}
+    $('info').innerHTML=(s.eaten?'<p>The shark got you.</p>':'')+'<dl><div><dt>Score</dt><dd>'+s.score+'</dd></div><div><dt>Best</dt><dd>'+best+'</dd></div><div><dt>Top wave</dt><dd>'+feet(s.top)+' ft</dd></div></dl>';$('go').textContent='Again';$('menu').style.display='flex';$('pad').className='';$('msg').textContent='';letGo();if(s.eaten){s.mode='ride';s.z=wave(0).z+4.4;s.h=0;s.wipe=0}return}
   if(Math.abs(Math.cos(s.h))>.25&&s.mode==='ride')s.dir=Math.sign(Math.cos(s.h));
   if(s.safe>0)s.safe-=dt;
+  // boost: every tap adds to the stack, and the stack is always draining
+  if(s.taps>0){const taps=Math.min(s.taps,4);s.taps=0;if(s.mode!=='wipe'){       // counted as they land, so even the quickest tap between two frames registers
+    s.boost=Math.min(1,s.boost+.13*taps);s.kickV=1;snd.play('boost',.6+s.boost*.6,s.boost);const c=Math.cos(s.h),n=Math.sin(s.h);if(s.mode==='ride')for(let i=0;i<14+s.boost*26;i++)drop(s.x-c*.9+R(.2),s.y+.05,s.z-n*.7+R(.2),-c*(2+Math.random()*5)+R(1.5),1.5+Math.random()*(2.5+s.boost*3),-n*(2+Math.random()*4)+R(1.5),i%5?.05:.35,.8)}}
+  s.kickV*=Math.exp(-6*dt);s.boost=Math.max(0,s.boost-dt*.30);
+  if(s.boost>0&&s.mode!=='wipe'){const go=lerp(12.5,topSpeed(),s.boost);if(s.mode==='air'){const v=Math.abs(s.vx);if(v>2&&v<go)s.vx+=Math.sign(s.vx)*(go-v)*ease(3,dt)}else if(s.v<go)s.v+=(go-s.v)*ease(7,dt)}
+  if(!s.eaten){const e=shark.step(dt,s);if(e==='warn'){say(touch?'Shark behind you\nKeep tapping Boost':'Shark behind you\nKeep tapping F to boost',2.6);snd.play('giant')}
+    else if(e==='bite'){shark.prey=V(s.x,s.y,s.z);wipe('');s.eaten=true;s.bite=1.0;say('The shark got you',2);snd.play('bite');crown(V(s.x,surf(s.x,s.z),s.z),2)}}
   const before=s.w;s.w=waveAt(s.z,s.w.i);let H=s.H=size(s.w,s.x),W=FACE*H,LIP=s.w.z;
   if(s.w!==before&&s.mode!=='wipe'){s.fresh=true}
-  if(s.fresh&&s.z>LIP&&s.z<LIP+W+3&&s.mode==='ride'){s.fresh=false;say(feet(H)+' ft wave'+(s.w.giant?'!\nGet up on the face, it is going to barrel':''),s.w.giant?2.2:1.2)}
-  if(s.on&&wave(s.w.i+1).giant&&s.told!==s.w.i&&s.mode==='ride'&&s.t<117&&msgT<=0){s.told=s.w.i;say('Giant wave next out: '+feet(size(wave(s.w.i+1),s.x))+' ft\nHold Shift and paddle out to it',2.6);snd.play('giant')}
+  if(s.fresh&&s.z>LIP&&s.z<LIP+W+3&&s.mode==='ride'){s.fresh=false;say((s.w.mega?'Super wave: ':'')+feet(H)+' ft wave'+(s.w.giant?'\nGet up on the face, it is going to barrel':''),s.w.giant?2.2:1.2)}
+  if(s.on&&wave(s.w.i+1).giant&&s.told!==s.w.i&&s.mode==='ride'&&s.t<117&&msgT<=0){s.told=s.w.i;say((wave(s.w.i+1).mega?'Super wave':'Giant wave')+' next out: '+feet(size(wave(s.w.i+1),s.x))+' ft\n'+(touch?'Hold Paddle to reach it':'Hold Shift to paddle out to it'),2.6);snd.play('giant')}
   if(s.z>LIP&&s.z<LIP+W&&s.mode==='ride'&&!s.paddle)s.top=Math.max(s.top,H);
   // barrels roll in from ahead, whichever way she is riding
   s.tubeX+=s.tubeV*dt;let gap=(s.tubeX-s.x)*s.dir;
-  const long=s.w.giant?1.4:1,half=TUBE/2*long;tube.scale.x=long;s.grow=Math.min(1,s.grow+dt/2.2);
+  const long=s.w.mega?1.9:s.w.giant?1.4:1,half=TUBE/2*long;tube.scale.x=long;s.grow=Math.min(1,s.grow+dt/2.2);
   if(s.mode==='air'&&gap>0&&gap<half+22)s.tubeX+=(s.vx-s.tubeV)*dt;                                     // it holds off while she is in the air
   if(gap<-half-14||gap>half+150||s.tubeW!==s.w.i){s.tubeW=s.w.i;s.tubeX=s.x+s.dir*(half+(s.w.giant?26+Math.random()*14:34+Math.random()*50));s.tubeV=s.dir*3;s.grow=0;s.warned=false;gap=(s.tubeX-s.x)*s.dir}
-  if(!s.warned&&gap>0&&gap<half+20&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming!\nHold the middle of the face')}
+  if(!s.warned&&gap>0&&gap<half+20&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming\nHold the middle of the face')}
   const inside=s.z>=LIP-.5&&fold(s.x)>.72,roof=fold(s.x)>.12,shelter=s.w.giant?.02:.2,u=1-(s.z-LIP)/W;
   if(s.mode==='ride'){
     s.comboT-=dt;const w=wish(),sl=slope(s.w,s.x,s.z),onFace=s.z>LIP&&s.z<LIP+W;let rate=0;s.paddle=!!keys.paddle;
@@ -198,7 +215,7 @@ function step(dt){
       else if(vy>4.4)takeoff(Math.min(vy,17),true);
       else if(w!==null&&Math.sin(w)<-.3){s.mode='slide';s.slide=0;s.bal=R()<0?-.12:.12}
       else turnBack()}
-    else if(was<=LIP&&s.z>LIP&&!s.paddle){say('Drop in!',.9);s.v=Math.min(30,s.v+3);s.safe=.6}
+    else if(was<=LIP&&s.z>LIP&&!s.paddle){say('Drop in',.9);s.v=Math.min(30,s.v+3);s.safe=.6}
     else if(keys.hop&&fresh.hop&&!s.paddle){fresh.hop=false;takeoff(6.2+s.v*.12,false)}
     if(s.mode==='ride'&&inside&&!s.paddle){const a=LIP+H*(s.w.giant?1.2:.92),b=LIP+H*(s.w.giant?2.3:1.75);if(s.z>a&&s.z<b)s.z+=(s.z<(a+b)/2||s.inTube>0?-1:1)*Math.min(12*dt,Math.abs(s.z-(s.z<(a+b)/2||s.inTube>0?a:b)))}   // never ride inside the falling water
     if(s.mode==='ride'&&inside&&s.safe<=0){
@@ -214,7 +231,7 @@ function step(dt){
     if(s.shuv>0){s.shuv-=dt;if(s.shuv<=0){s.shuv=0;if(s.mode==='ride')award(['Surface 360'],180)}}
   }else if(s.mode==='roof'){
     // gravity off: up carries on round the barrel, down comes back, nothing holds the line along the ceiling
-    const go=(keys.up?1:0)-(keys.down?1:0),f=roofFrame(s.w,s.x,s.rv);s.rs+=(go*clamp(3.5+1.45*H,6.5,14)-s.rs)*ease(go?3.2:2.2,dt);s.v+=(14-s.v)*.6*dt;s.rv+=s.rs/f.len*dt;s.x+=s.v*s.dir*dt;
+    const go=(keys.up?1:0)-(keys.down?1:0),f=roofFrame(s.w,s.x,s.rv);s.rs+=(go*clamp(3.5+1.45*H,6.5,25)-s.rs)*ease(go?3.2:2.2,dt);s.v+=(14-s.v)*.6*dt;s.rv+=s.rs/f.len*dt;s.x+=s.v*s.dir*dt;
     s.inTube+=dt;s.comboT=Math.max(s.comboT,3);if(f.n.y<-.35)s.ceil+=dt;const p=roofAt(s.w,s.x,s.rv);s.y=p.y;s.z=p.z;s.h=Math.atan2(s.rs,s.v*s.dir);
     say(f.n.y<-.35?'Upside down '+s.ceil.toFixed(1)+'s':'In the barrel '+s.inTube.toFixed(1)+'s',.15);
     if(Math.random()<dt*60)drop(s.x-s.dir*.8,s.y+f.n.y*.05,s.z+f.n.z*.05,s.v*s.dir*.5+R(),f.n.y*(1+Math.random()*2)+R(),f.n.z*2+R(),Math.random()<.2?.3:.05,.7);
@@ -263,7 +280,7 @@ function step(dt){
   if(met==='hit')snd.play('hit'),wipe('You hit another surfer');
   else if(met==='jump')award(['Surfer Jump'],600);
   else if(met==='close'){s.score+=100;say('Close call +100',1.1)}
-  else if(met==='warn')say('Surfer ahead!',1.1),snd.play('warn');
+  else if(met==='warn')say('Surfer ahead',1.1),snd.play('warn');
 }
 
 // ---------- drawing ----------
@@ -350,9 +367,9 @@ function pose(dt){
 function shoot(dt){
   const g=sf&&sf.S.rag||0,pl=g?sf.doll.p.pelvis:null,fx=g?lerp(s.x,pl.x,g):s.x,fz=g?lerp(s.z,pl.z,g):s.z;   // follow her body, not the board, in a wipeout
   const pr=(keys.camR?1:0)-(keys.camL?1:0);if(s.on)cam.yaw=wrap(cam.yaw+pr*1.9*dt);
-  cam.side+=(-.5*s.dir-cam.side)*ease(1.6,dt);{const u=(s.z-s.w.z)/s.H;cam.tube+=((s.inTube>0||s.on&&s.mode!=='air'&&u>-.1&&u<1.3&&fold(s.x)>.3?1:0)-cam.tube)*ease(3,dt)};cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
+  cam.side+=(lerp(-.5,.28,shark.near)*s.dir-cam.side)*ease(1.6,dt);{const u=(s.z-s.w.z)/s.H;cam.tube+=((s.inTube>0||s.on&&s.mode!=='air'&&u>-.1&&u<1.3&&fold(s.x)>.3?1:0)-cam.tube)*ease(3,dt)};cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
   cam.y+=(s.y-cam.y)*ease(s.mode==='air'?9:7,dt);
-  const yaw=cam.yaw+cam.side*(1-Math.min(1,Math.abs(cam.yaw))),d=cam.dist*(camera.aspect<1?1.15:1)+cam.air*.45+Math.max(-1,cam.big)+clamp((s.v-14)*.09,0,1.4),cp=Math.cos(cam.pitch);
+  const yaw=cam.yaw+cam.side*(1-Math.min(1,Math.abs(cam.yaw))),d=cam.dist*(camera.aspect<1?1.15:1)+cam.air*.45+Math.max(-1,cam.big)+clamp((s.v-14)*.09,0,1.4)+shark.near*(camera.aspect<1?5:3)*(1-cam.tube),cp=Math.cos(cam.pitch);
   const off=V(Math.sin(yaw)*cp*d,Math.sin(cam.pitch)*d+.9,Math.cos(yaw)*cp*d);
   // inside a barrel: tuck in behind her and look down the line
   {const t=V(-s.dir*3.7,.75,1.0).multiplyScalar(clamp(s.H/5.5,1,1.45));t.z=Math.min(t.z,s.w.z+s.H*(s.w.giant?.8:.62)-s.z);off.lerp(t,cam.tube)}cam.off.lerp(off,ease(10,dt));
@@ -360,19 +377,22 @@ function shoot(dt){
   // stay above the water and keep any crest from coming between her and the camera
   const c=camera.position,ry=cam.y+1.2;let need=surf(c.x,c.z)+.5;
   if(cam.tube<.3)for(let i=2;i<=9;i++){const f=i/10,g=surf(lerp(fx,c.x,f),lerp(fz,c.z,f))+.35;need=Math.max(need,ry+(g-ry)/f)}
-  const lift=clamp(need-c.y,0,16);cam.lift=lift>cam.lift?lerp(cam.lift,lift,ease(14,dt)):lerp(cam.lift,lift,ease(4,dt));c.y=Math.max(c.y+cam.lift,surf(c.x,c.z)+.4);
+  const lift=clamp(need-c.y,0,26);cam.lift=lift>cam.lift?lerp(cam.lift,lift,ease(14,dt)):lerp(cam.lift,lift,ease(4,dt));c.y=Math.max(c.y+cam.lift,surf(c.x,c.z)+.4);
+  {const f=clamp((s.v*MPH-30)/20,0,1)*(s.on&&s.mode!=='wipe'?1:0),want=(camera.aspect<1?68:48)+f*20+s.kickV*4;cam.fov=(cam.fov||want)+(want-(cam.fov||want))*ease(5,dt);if(Math.abs(camera.fov-cam.fov)>.02){camera.fov=cam.fov;camera.updateProjectionMatrix()}cam.shake=Math.max(cam.shake,f*.16)}      // speed widens the view
   cam.shake*=Math.exp(-5*dt);if(cam.shake>.01){const k=cam.shake*.13;c.x+=Math.sin(uni.time.value*51)*k;c.y+=Math.sin(uni.time.value*63+1)*k}
-  cam.roof=(cam.roof||0)+((s.mode==='roof'||s.lapT>1.3?1:0)-(cam.roof||0))*ease(4,dt);const at=V(fx+s.dir*lerp(.6,3,cam.tube),cam.y+lerp(1.05,.9,cam.tube)-g*.75,fz);
-  if(cam.roof>.002){const g2=s.w.giant?1.25:1,mid=V(s.x-s.dir*Math.max(4.2,s.H*.95),s.H*.66*g2,s.w.z+s.H*.47*g2),up=V(0,1,0).applyQuaternion(look.q);c.lerp(mid,cam.roof);at.lerp(V(s.x+s.dir*1.5,lerp(s.y+up.y*.9,mid.y,.30),lerp(s.z+up.z*.9,mid.z,.30)),cam.roof);camera.up.set(0,1,up.z*.30*cam.roof*(up.y<0?1:.6)).normalize()}else camera.up.set(0,1,0);
+  cam.roof=(cam.roof||0)+((s.mode==='roof'||s.lapT>1.3?1:0)-(cam.roof||0))*ease(4,dt);const at=V(fx+s.dir*(lerp(.6,3,cam.tube)-shark.near*(camera.aspect<1?3.6:2.8)*(1-cam.tube)),cam.y+lerp(1.05,.9,cam.tube)-g*.75,fz);
+  if(cam.roof>.002){const g2=s.w.giant?1.25:1,mid=V(s.x-s.dir*clamp(s.H*.95,4.2,7.5),s.H*.66*g2,s.w.z+s.H*.47*g2),up=V(0,1,0).applyQuaternion(look.q);if(s.H>9){const y=s.y+up.y*2.6,z=s.z+up.z*2.6,far=Math.hypot(y-mid.y,z-mid.z),k=Math.max(0,1-5/Math.max(far,.1));mid.y=lerp(mid.y,y,k);mid.z=lerp(mid.z,z,k)}c.lerp(mid,cam.roof);at.lerp(V(s.x+s.dir*1.5,lerp(s.y+up.y*.9,mid.y,.30),lerp(s.z+up.z*.9,mid.z,.30)),cam.roof);camera.up.set(0,1,up.z*.30*cam.roof*(up.y<0?1:.6)).normalize()}else camera.up.set(0,1,0);
   camera.lookAt(at);
 }
 function draw(dt){
-  uni.time.value+=dt;uni.splash.value.z+=dt;uni.splash.value.y-=dt*1.5;pose(dt);others.draw(dt);birds.update(dt,s);
+  uni.time.value+=dt;uni.splash.value.z+=dt;uni.splash.value.y-=dt*1.5;pose(dt);others.draw(dt);birds.update(dt,s);if(s.eaten&&sf&&sf.doll&&sf.S.rag>.3){const q=sf.doll.p.pelvis;shark.prey.lerp(V(q.x,q.y,q.z),ease(14,dt))}shark.draw(dt,s,surf,tiltAt,drop);
+  if(shark.on&&s.on&&!s.eaten&&shark.gap<20&&(shark.beat-=dt)<0){shark.beat=lerp(.34,1.15,clamp(shark.gap/20,0,1));snd.play('heart',1-shark.gap/26)}
+  {const e=$('shark'),near=shark.on&&s.on&&!s.eaten;e.textContent=near?'Shark '+Math.max(1,Math.round(shark.gap))+' m':'';e.classList.toggle('close',near&&shark.gap<8)}
   if(birds.on&&(birds.cry=(birds.cry||0)-dt)<0){const dx=birds.p.x-s.x,d=Math.hypot(dx,birds.p.z-s.z);birds.cry=1.1+Math.random()*2;if(d<55)snd.play('gull',clamp(1.3-d/50,.2,1),clamp(dx/25*Math.cos(cam.yaw),-.8,.8))}
   {const st=Math.floor(s.on&&look.prone>.8&&s.mode==='ride'&&wish()!==null?S0()/Math.PI:0);if(st!==strokeN&&st)snd.play('stroke',st%2?.35:-.35);strokeN=st}
   snd.update({on:s.on,v:s.v,H:s.H,turn:s.turn,ride:s.on&&(s.mode==='ride'||s.mode==='roof')&&!s.paddle,slide:s.mode==='slide',air:s.mode==='air',barrel:s.inTube>0,under:s.mode==='wipe'&&s.wipe>1.1&&s.wipe<WIPE-.15,combo:s.comboT>0?s.combo:0,
     near:clamp(1.15-Math.abs(s.z-s.w.z)/(s.H*2.6+6),.12,1)});
-  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&Math.abs(s.tubeX-s.x)<230;
+  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&Math.abs(s.tubeX-s.x)<320;
   {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;u.grow.value=s.grow*s.grow*(3-2*s.grow);boilMat.uniforms.k.value=smoothstep(s.grow,.75,1);
    const reach=w.giant?1.26:.98,b=boilMat.uniforms;boil.visible=tube.visible;boil.position.x=s.tubeX;boil.scale.x=tube.scale.x;b.wv.value.copy(u.wv.value);b.vary.value=w.vary;b.z0.value=w.z;b.reach.value=reach;
    uni.folded.value.set(s.tubeX,TUBE/2*tube.scale.x,w.z,tube.visible?smoothstep(s.grow,.1,.7):0);
@@ -385,21 +405,22 @@ function draw(dt){
       else drop(x,.3,z+R(.6),R(2),1+Math.random()*3,Math.random()<.2?-Math.random()*1.4:Math.random()*3.6,.04+Math.random()*.05,.8)}}
   for(let i=0;i<3;i++){const w=wave(s.w.i+(i>1?1:0)),x=s.x+R(30);drop(x,size(w,x)+.15,w.z-.3,R(.5),.8+Math.random()*1.6,-1.5-Math.random()*2,Math.random()<.5?.4:.05,.9)}
   if(s.on&&s.mode==='ride'&&Math.random()<s.v/16)drop(s.x-Math.cos(s.h)*.85,s.y+.03,s.z-Math.sin(s.h)*.6,s.v*Math.cos(s.h)*.4+R(.8),.7+Math.random()*1.3,R(.9),.045,.6);
+  if(s.on&&s.boost>.3&&s.mode==='ride')for(let i=0;i<s.boost*4;i++){const c=Math.cos(s.h),n=Math.sin(s.h),q=Math.random()<.5?-1:1;drop(s.x-c*.6-n*q*.25,s.y+.05,s.z-n*.6+c*q*.25,s.v*c*.25-n*q*(2+Math.random()*2),1.5+Math.random()*3*s.boost,s.v*n*.25+c*q*(2+Math.random()*2),Math.random()<.12?.35:.05,.75)}   // rooster tail
   if(s.on&&look.prone>.8&&wish()!==null&&Math.random()<dt*40){const sd=Math.sin(s.stroke)>0?1:-1,c=Math.cos(s.h),n=Math.sin(s.h);drop(s.x+c*.5-n*sd*.36,s.y+.05,s.z+n*.5+c*sd*.36,-c*1.5+R(.6),1+Math.random()*1.2,-n*1.5+R(.6),.04,.6)}
   moveSpray(dt);drawWake(dt);shoot(dt);
   const at=V(s.x,s.y+.8,s.z);sun.target.position.copy(at);sun.position.copy(at).addScaledVector(uni.sun.value,7).add(V(0,1.2,0));fill.target.position.copy(at);fill.position.copy(camera.position).add(V(0,3,0));
   points.material.uniforms.h.value=renderer.domElement.height/(2*Math.tan(camera.fov*Math.PI/360));
   $('score').textContent=s.score;$('time').textContent=Math.ceil(Math.max(0,s.t));
-  $('combo').textContent=(s.combo>1&&s.comboT>0?'Combo x'+Math.min(s.combo,8)+'   ':'')+(s.on?'Speed '+Math.round(s.v)+'   Wave '+feet(s.H)+(innerWidth<560?' ft → ':' ft   Next out ')+feet(size(wave(s.w.i+1),s.x))+' ft':'');
+  $('combo').textContent=s.on?Math.round((s.mode==='air'?Math.abs(s.vx):s.v)*MPH)+' mph'+(s.boost>.02?', boost '+Math.round(s.boost*100)+'%':'')+'\nWave '+feet(s.H)+' ft, next '+feet(size(wave(s.w.i+1),s.x))+' ft'+(s.combo>1&&s.comboT>0?'\nCombo x'+Math.min(s.combo,8):''):'';
   $('bal').style.display=s.mode==='slide'?'block':'none';$('dot').style.left=(50+s.bal*50)+'%';
   if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').textContent=''}
 }
 function tick(dt){for(let left=dt;left>1e-6;left-=1/60)if(s.on)step(Math.min(left,1/60));
   if(!s.on){s.x+=6*dt;s.w=wave(0);s.H=size(s.w,s.x);s.y=surf(s.x,s.z)+.04}draw(dt)}
-$('go').onclick=()=>{reset();others.reset();birds.reset();say('',0);trail.length=0;s.on=true;snd.start();snd.begin();snd.play('go');$('menu').style.display='none';$('pad').className='on';$('go').blur();letGo()};
-const crew={},pick={who:'her',board:'short'};try{Object.assign(pick,JSON.parse(localStorage.lipPick||'{}'))}catch(e){}
+$('go').onclick=()=>{reset();others.reset();birds.reset();shark.reset();say('',0);trail.length=0;s.on=true;snd.start();snd.begin();snd.play('go');$('menu').style.display='none';$('pad').className='on';$('go').blur();letGo()};
+const crew={},pick={who:'her',board:'short',sky:'sunset'};try{Object.assign(pick,JSON.parse(localStorage.lipPick||'{}'))}catch(e){}
 function marks(){for(const b of document.querySelectorAll('[data-pick]')){const[k,v]=b.dataset.pick.split(':');b.setAttribute('aria-pressed',pick[k]===v)}}
-async function choose(k,v){if(k)pick[k]=v;marks();try{localStorage.lipPick=JSON.stringify(pick)}catch(e){}
+async function choose(k,v){if(k)pick[k]=v;marks();setSky(pick.sky==='galaxy'?'galaxy':'sunset');try{localStorage.lipPick=JSON.stringify(pick)}catch(e){}
   const who=pick.who==='him'?'him':'her',go=$('go');if(!crew[who]){go.disabled=true;const was=go.textContent;go.textContent='Loading…';crew[who]=loadSurfer({},who);crew[who].was=was}
   try{const o=await crew[who];if(who!==(pick.who==='him'?'him':'her'))return;if(sf&&sf!==o)pivot.remove(sf.root);sf=o;look.lastRoot=null;pivot.add(o.root);o.long=pick.board==='long';o.useBoard(pick.board);go.disabled=false;if(go.textContent==='Loading…')go.textContent=s.top>0?'Again':'Paddle out'}
   catch(e){delete crew[who];console.error(e);if(who==='him'&&sf){pick.who='her';marks();go.disabled=false;go.textContent='Paddle out'}else go.textContent='The surfer failed to load'}}
@@ -409,4 +430,4 @@ let last=performance.now(),slow=0;
 renderer.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);
   if(!lip.hold){slow=lerp(slow,now-last,.03);if(slow>30&&renderer.getPixelRatio()>.8&&now>4000){renderer.setPixelRatio(renderer.getPixelRatio()*.8);slow=16}   // keep it smooth on slower machines
     tick(dt);renderer.render(scene,camera)}last=now});
-const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,snd,wave,surf,fold,roofAt,look,choose,get surfer(){return sf},ready:()=>!!sf};
+const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,shark,snd,wave,surf,fold,roofAt,look,choose,get surfer(){return sf},ready:()=>!!sf};

@@ -56,11 +56,11 @@ function gull(){                                            // one mesh: wings b
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);return g}
 export class Birds{
   constructor(scene){this.wait=5;this.on=false;const g=gull(),N=this.N=7;this.ph=new THREE.InstancedBufferAttribute(new Float32Array(N*2),2);g.setAttribute('beat',this.ph);
-    this.mesh=new THREE.InstancedMesh(g,new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{sun:uni.sun},
+    this.mesh=new THREE.InstancedMesh(g,new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{sun:uni.sun,night:uni.night},
       vertexShader:`attribute vec3 color;attribute vec2 beat;varying vec3 c,w;void main(){float a=abs(position.x)/.8,f=sin(beat.x)*beat.y,g=sin(beat.x-1.1)*beat.y;
         vec3 p=position;p.y+=a*(f*.42+.10)+a*a*(g*.30-.10);p.x*=1.-.12*a*abs(f);p.y-=f*.05;c=color;vec4 q=modelMatrix*instanceMatrix*vec4(p*1.35,1.);w=q.xyz;gl_Position=projectionMatrix*viewMatrix*q;}`,
-      fragmentShader:`uniform vec3 sun;varying vec3 c,w;void main(){vec3 n=normalize(cross(dFdx(w),dFdy(w)));if(dot(n,cameraPosition-w)<0.)n=-n;
-        gl_FragColor=vec4(c*(vec3(.42,.36,.48)+vec3(1.5,.75,.38)*max(dot(n,sun),0.)+vec3(.3,.2,.22)*max(n.y,0.)+vec3(.5,.26,.12)*max(-dot(n,sun),0.)*.6),1.);
+      fragmentShader:`uniform vec3 sun;uniform float night;varying vec3 c,w;void main(){vec3 n=normalize(cross(dFdx(w),dFdy(w)));if(dot(n,cameraPosition-w)<0.)n=-n;
+        gl_FragColor=vec4(c*(vec3(.42,.36,.48)+vec3(1.5,.75,.38)*max(dot(n,sun),0.)+vec3(.3,.2,.22)*max(n.y,0.)+vec3(.5,.26,.12)*max(-dot(n,sun),0.)*.6)*mix(vec3(1.),vec3(.35,.5,1.),night),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`}),N);this.mesh.frustumCulled=false;this.mesh.visible=false;scene.add(this.mesh)}
