@@ -44,7 +44,7 @@ function tile(n,data){const x=new THREE.DataTexture(data,n,n,THREE.RGBAFormat);x
   for(let q=0;q<n*n;q++){const warp=.5+s3[q];const web=Math.max(1-w1[q]*3.1*warp,(1-w2[q]*2.6*warp)*.86),pat=s1[q]*.45+s2[q]*.3+s3[q]*.17+s4[q]*.08;
     d[q*4]=Math.max(0,Math.min(1,web*.8+s4[q]*.2))*255;d[q*4+1]=Math.max(0,Math.min(1,(pat-.5)*1.7+.5))*255;d[q*4+2]=Math.max(0,Math.min(1,.25+w3[q]*1.3*.6+s4[q]*.4))*255;d[q*4+3]=255}
   uni.froth={value:tile(n,d)}}
-uni.splash={value:new THREE.Vector4(0,0,99,0)};uni.crash={value:new THREE.Vector4(0,0,0,0)};     // where a lip is landing: middle, half length, z, strength
+uni.splash={value:new THREE.Vector4(0,0,99,0)};uni.crash={value:new THREE.Vector4(0,0,0,0)};uni.folded={value:new THREE.Vector4(0,1,0,0)};     // where a lip is landing: middle, half length, z, strength
 const noise=`
 uniform sampler2D grain;
 float n2(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return texture2D(grain,(i+f+.5)/256.).r;}
@@ -82,14 +82,14 @@ export const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:fal
 // Each sheet draws one wave: position = (x offset, part, t) with part 0 water in front, 1 face, 2 back, 3 water behind.
 // q.x runs out to sea and up the faces, q.y is 0 trough, 1 crest, more on the back, q.z is relative height.
 export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:tube,forceSinglePass:true,defines:tube?{TUBE:1}:{},
-  uniforms:{...uni,wv:{value:new THREE.Vector4()},zb:{value:0},vary:{value:1},big:{value:0}},
-  vertexShader:`uniform float time,zb,vary,big;uniform vec4 wv;varying vec3 p,q,n;   // wv: crest z, height, phase, front edge
+  uniforms:{...uni,wv:{value:new THREE.Vector4()},zb:{value:0},grow:{value:1},vary:{value:1},big:{value:0}},
+  vertexShader:`uniform float time,zb,vary,big,grow;uniform vec4 wv;varying vec3 p,q,n;   // wv: crest z, height, phase, front edge
   float chop(float x,float z,float t){return .055*sin(x*.9+z*.7+t*1.3)+.04*sin(x*-1.7+z*1.3+t*1.9)+.03*sin(x*2.9+z*2.3+t*2.6);}
   float size(float x){return wv.y*(1.+vary*(.2*sin(x*.017+wv.z)+.1*sin(x*.041+wv.z*2.3)));}
   void main(){
   #ifdef TUBE
     vec4 w=modelMatrix*vec4(position,1.);float k=uv.y,H=size(w.x)/5.;
-    w.z=wv.x+(position.z+2.)*H*(1.+.30*big*smoothstep(0.,.7,k));w.y=(position.y+.55*big*sin(3.14159*min(1.,k*1.15)))*H;   // giants throw further out and rounder
+    float kk=max(0.,k-.2)*1.25;vec2 c=vec2(position.z+2.+1.45*big*smoothstep(0.,.7,kk),position.y+.55*big*sin(3.14159*min(1.,kk*1.15)));c=mix(vec2(0.,4.9),c,grow);w.z=wv.x+c.x*H;w.y=c.y*H;   // giants throw further out and rounder
     w.z+=.16*k*sin(w.x*.8+time*1.7);w.y+=.22*k*k*sin(w.x*1.3-time*2.1)+chop(w.x,w.z,time)*(1.-k);
     p=w.xyz;q=vec3(-wv.x+wv.y+uv.x,uv.y,1.);n=normal;
   #else
@@ -105,7 +105,7 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
   #endif
     gl_Position=projectionMatrix*viewMatrix*w;}`,
   fragmentShader:`uniform float time;uniform vec4 rider;varying vec3 p,q,n;${noise}${sky}
-  uniform sampler2D ripple,froth;uniform vec4 splash,crash;
+  uniform sampler2D ripple,froth;uniform vec4 splash,crash,folded;
   vec3 rip(vec2 c){return (texture2D(ripple,c).xyz-.5)*6.;}
   void main(){
     vec3 V=normalize(cameraPosition-p),N=normalize(n);float dist=distance(cameraPosition,p);
@@ -135,7 +135,9 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     float through=pow(max(dot(-V,normalize(sun+vec3(0,.12,0))),0.),3.);
     body+=vec3(.26,.24,.05)*thin*thin*(.08+through)*(.3+w0);
     #ifdef TUBE
-      body=mix(vec3(.03,.24,.22),vec3(.30,.52,.32),through)*(.5+w0);body+=vec3(.3,.13,.03)*pow(through,3.);body*=.8;
+      vec3 face=body;float edge=smoothstep(.45,1.,q.y);
+      body=mix(vec3(.008,.085,.105),vec3(.022,.20,.185),.35+.65*edge)*(.45+w0)+vec3(.16,.22,.08)*through*(.12+.88*edge)+vec3(.26,.11,.03)*pow(through,3.)*edge;
+      body=mix(face*.8,body,smoothstep(.0,.30,q.y));
     #endif
     vec3 c=mix(body,refl,F)+vec3(1.,.62,.3)*glint*(.35+F);
     // foam: a web of filaments that thickens into solid white toward the crest and wherever something has hit the water
@@ -144,7 +146,8 @@ export function water(tube){return new THREE.ShaderMaterial({side:THREE.DoubleSi
     float web=f1.r*.62+f2.r*.38,cover=(.10+.34*steep)*smoothstep(.34,.72,patchy)+.05,cr2=f2.g;
     #ifndef TUBE
       float cr=up>.6&&up<2.5?fbm(vec2(p.x*.75,time*.5),3)*1.07:.5;
-      cover+=smoothstep(.80,1.06,up+(cr-.5)*.34+(cr2-.5)*.14)*(1.-smoothstep(1.1,2.1,up)*.8)*step(up,2.5)*1.15;
+      float fd=folded.w*(1.-smoothstep(folded.y*.55,folded.y*.98,abs(p.x-folded.x)))*step(abs(p.z-folded.z),14.);
+      cover+=(1.-fd)*smoothstep(.80,1.06,up+(cr-.5)*.34+(cr2-.5)*.14)*(1.-smoothstep(1.1,2.1,up)*.8)*step(up,2.5)*1.15;
       if(splash.w>.01){vec2 sd=p.xz-splash.xy;float sr=length(sd),R1=.7+splash.z*1.9,k=splash.w*exp(-splash.z*.55);cover+=k*(1.-smoothstep(R1*.55,R1,sr+(f1.g-.5)*1.4))+k*.8*(1.-smoothstep(.0,.35,abs(sr-R1*1.25)))*exp(-splash.z*1.6);}
       if(crash.w>.01){float cd=p.z-crash.z+(f1.g-.5)*2.2,along=1.-smoothstep(crash.y-7.,crash.y+9.,abs(p.x-crash.x)+(patchy-.5)*9.);
         cover+=along*crash.w*(cd>0.?exp(-cd*.17)*1.12:exp(cd*1.15)*.95);}

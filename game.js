@@ -41,17 +41,23 @@ function placeSea(){const c=s.w.i;let k=0;
   const put=(z,h,ph,zf,zb,g,vary=1)=>{const m=sheets[k++],u=m.material.uniforms;m.geometry=g;m.position.set(s.x,0,z);u.wv.value.set(z,h,ph,zf);u.zb.value=zb;u.vary.value=vary};
   for(let i=c-BEHIND;i<=c+AHEAD;i++){const w=wave(i);put(w.z,w.h,w.ph,w.zf,backEdge(w),Math.abs(i-c)<=1?fine:coarse,w.vary)}
   const f=wave(c-BEHIND).zf,b=backEdge(wave(c+AHEAD));put(f+450,.01,0,f+900,f,coarse);put(b-1200,.01,0,b,b-2600,coarse)}
-const TUBE=38,lipCurve=new THREE.CatmullRomCurve3([[-2.02,4.98],[-1.75,5.75],[-.8,6.3],[.5,6.2],[1.7,5.3],[2.45,3.7],[2.75,1.9],[2.85,.2]].map(([z,y])=>V(0,y,z)));
-const txs=[];for(let i=0;i<=120;i++)txs.push(-TUBE/2+i*TUBE/120);
-// the lip is a solid slab: down the inside, around a blunt nose, and back up the outside
-const thick=v=>v<.3?.42+(v/.3)*.62:1.04-(v-.3)*.62;
-const tube=sheet(txs,x=>{const k=smoothstep(TUBE/2-Math.abs(x),0,11),r=[],end=.06+.94*k,fat=.04+.96*k,at=v=>{const p=lipCurve.getPoint(v*end);p.y-=(1-k)*(1-k)*1.3;const g=lipCurve.getTangent(v*end),n=V(0,g.z,-g.y),w=thick(v)*fat*(1+.10*Math.sin(x*.9+v*3)+.07*Math.sin(x*2.1));return{p,g,n,w}};
-  for(let j=0;j<=32;j++){const v=j/32,{p}=at(v);r.push([p.z,p.y,v*9*k,v])}
-  const e=at(1);for(let j=1;j<7;j++){const a=Math.PI*j/7,c=e.p.clone().addScaledVector(e.n,e.w/2-Math.cos(a)*e.w/2).addScaledVector(e.g,Math.sin(a)*e.w*.6);r.push([c.z,c.y,9*k+j*.1,1])}
-  for(let j=24;j>=0;j--){const v=j/24,{p,n,w}=at(v);r.push([p.z+n.z*w,p.y+n.y*w,v*9*k+.8,v])}
+// The breaking part of a wave: its whole back rises, rolls over the top and comes down in front. Drawn for a wave 5 high with its crest at z -2.
+const TUBE=96,TAPER=26,curve=a=>new THREE.CatmullRomCurve3(a.map(([z,y])=>V(0,y,z))),
+  under=curve([[-2.02,4.98],[-1.75,5.75],[-.8,6.3],[.5,6.2],[1.7,5.3],[2.45,3.7],[2.75,1.9],[2.85,-.1]]),      // roof of the barrel
+  over=curve([[-11,1.25],[-9,2.7],[-7,4.7],[-4.9,6.8],[-2.4,8.5],[.4,9.1],[3,8.4],[4.9,6.6],[5.9,4.2],[6.3,1.9],[6.4,-.1]]);   // outside of the mass
+const txs=[];for(let i=0;i<=200;i++)txs.push(-TUBE/2+i*TUBE/200);
+const tube=sheet(txs,x=>{const k=smoothstep(TUBE/2-Math.abs(x),0,TAPER),g=Math.min(1,k*1.5)*(2-Math.min(1,k*1.5)),e=lerp(.2,1,k),o=lerp(.42,1,k),r=[],lump=v=>(.22*Math.sin(x*.33+v*4)+.13*Math.sin(x*.81-v*6))*k*Math.sin(Math.PI*Math.min(1,v*1.1));
+  const inn=v=>{const p=under.getPoint(v*e);return[lerp(-2.02,p.z,g),lerp(4.9,p.y,g)]},
+    out=v=>{const p=over.getPoint(v*o),z=lerp(-11,-2.02,v),b=2.5+2.5*Math.cos(Math.PI*(-2-z)/13)-.12;return[lerp(z,p.z+lump(v),g),lerp(b,p.y+lump(v+.3),g)]};
+  for(let j=0;j<=34;j++){const v=j/34,[z,y]=inn(v);r.push([z,y,v*9*e,v*e])}
+  const A=inn(1),B=out(1),A0=inn(.96),dz=A[0]-A0[0],dy=A[1]-A0[1],L=Math.hypot(dz,dy)||1,w=Math.hypot(B[0]-A[0],B[1]-A[1])*.42;       // blunt, rounded nose
+  for(let j=1;j<9;j++){const f=j/9,b=Math.sin(Math.PI*f)*w;r.push([lerp(A[0],B[0],.5-.5*Math.cos(Math.PI*f))+dz/L*b,lerp(A[1],B[1],.5-.5*Math.cos(Math.PI*f))+dy/L*b,9*e+f*3,e])}
+  for(let j=40;j>=0;j--){const v=j/40,[z,y]=out(v);r.push([z,y,9*e+3+(1-v)*16*o,v*e])}
   return r},water(true));
-const boil=(()=>{const g=new THREE.BufferGeometry(),pos=[],uv=[],idx=[],nx=360,ny=22;for(let i=0;i<=nx;i++){const x=-TUBE/2-5+i*(TUBE+10)/nx,e=smoothstep(TUBE/2+5-Math.abs(x),0,11);
-    for(let j=0;j<=ny;j++){const a=j/ny,z=a<.3?-(1-a/.3)*.85:(a-.3)/.7*3.4;pos.push(x,Math.pow(Math.sin(Math.PI*Math.pow(a,.72)),.8)*1.35,z);uv.push(a,e)}}
+const spanX=()=>tube.scale.x,fold=x=>smoothstep(TUBE/2-Math.abs(x-s.tubeX)/spanX(),0,TAPER)*s.grow;                      // 0 open face, 1 fully folded over
+const LAND=TUBE/2-14;                                       // half the length that reaches the water
+const boil=(()=>{const g=new THREE.BufferGeometry(),pos=[],uv=[],idx=[],nx=360,ny=22;for(let i=0;i<=nx;i++){const x=-LAND-6+i*(LAND*2+12)/nx,e=smoothstep(LAND+6-Math.abs(x),0,16);
+    for(let j=0;j<=ny;j++){const a=j/ny,z=a<.3?-(1-a/.3)*.85:(a-.3)/.7*7.4;pos.push(x,Math.pow(Math.sin(Math.PI*Math.pow(a,.72)),.8)*2.1,z);uv.push(a,e)}}
   for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const a=i*(ny+1)+j,c=a+ny+1;idx.push(a,c,a+1,a+1,c,c+1)}
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
   const m=new THREE.Mesh(g,boilMat);m.frustumCulled=false;m.visible=false;m.renderOrder=2.5;scene.add(m);return m})();
@@ -124,7 +130,7 @@ let s,msgT=0;
 function say(t,d=1.6){$('msg').textContent=t;msgT=d}
 // x along the wave, z out toward the beach (LIP..TROUGH is the face), h heading, v speed over the water
 function reset(){newSea();s={on:false,t:120,score:0,w:wave(0),H:4.6,top:0,ridden:0,paddle:false,x:0,z:2.4,y:0,h:0,v:12,turn:0,mode:'ride',vx:0,vy:0,vz:0,spin:0,flip:0,spinV:0,flipV:0,grab:0,kick:0,kicks:0,air:0,fromLip:false,
-  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,inTube:0,warned:false,dir:1}}
+  combo:0,comboT:0,tubeW:0,seen:{},bal:0,slide:0,wipe:0,safe:0,yawOff:0,rollOff:0,squash:0,squashV:0,tubeX:130,tubeV:3,grow:0,inTube:0,warned:false,dir:1}}
 reset();
 function award(names,pts,sketchy){
   const key=names.join(' + '),n=s.seen[key]||0;s.seen[key]=n+1;
@@ -156,10 +162,12 @@ function step(dt){
   if(s.z>LIP&&s.z<LIP+W&&s.mode==='ride'&&!s.paddle)s.top=Math.max(s.top,H);
   // barrels roll in from ahead, whichever way she is riding
   s.tubeX+=s.tubeV*dt;let gap=(s.tubeX-s.x)*s.dir;
-  const long=s.w.giant?1.9:1;if(gap<-55*long||gap>190||s.tubeW!==s.w.i){s.tubeW=s.w.i;s.tubeX=s.x+s.dir*(s.w.giant?78+Math.random()*15:85+Math.random()*60);s.tubeV=s.dir*5;s.warned=false}
+  const long=s.w.giant?1.4:1,half=TUBE/2*long;tube.scale.x=long;s.grow=Math.min(1,s.grow+dt/2.2);
+  if(s.mode==='air'&&gap>0&&gap<half+22)s.tubeX+=(s.vx-s.tubeV)*dt;                                     // it holds off while she is in the air
+  if(gap<-half-14||gap>half+150||s.tubeW!==s.w.i){s.tubeW=s.w.i;s.tubeX=s.x+s.dir*(half+(s.w.giant?26+Math.random()*14:34+Math.random()*50));s.tubeV=s.dir*3;s.grow=0;s.warned=false;gap=(s.tubeX-s.x)*s.dir}
   const hollow=s.w.h>3.2;                                    // small waves don't barrel
-  if(hollow&&!s.warned&&gap>0&&gap<65+(long-1)*25&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming!\nHold the middle of the face')}
-  const inside=hollow&&s.z>=LIP-.5&&Math.abs(s.tubeX-s.x)<(TUBE/2-6)*long,shelter=s.w.giant?.02:.2,u=1-(s.z-LIP)/W;
+  if(hollow&&!s.warned&&gap>0&&gap<half+20&&s.z>LIP&&s.z<LIP+W+2){s.warned=true;say('Barrel coming!\nHold the middle of the face')}
+  const inside=hollow&&s.z>=LIP-.5&&fold(s.x)>.72,roof=hollow&&fold(s.x)>.12,shelter=s.w.giant?.02:.2,u=1-(s.z-LIP)/W;
   if(s.mode==='ride'){
     s.comboT-=dt;const w=wish(),sl=slope(s.w,s.x,s.z),onFace=s.z>LIP&&s.z<LIP+W;let rate=0;s.paddle=!!keys.paddle;
     if(w!==null){const d=wrap(w-s.h);rate=clamp(d*6,-3.8,3.8)}
@@ -173,21 +181,22 @@ function step(dt){
     if(!onFace)s.z-=3.4*dt;                                                                            // the next wave keeps coming in
     if(Math.abs(s.turn)>1.4&&Math.random()<dt*70){const sd=-Math.sign(s.turn);drop(s.x-Math.cos(s.h)*.7,s.y+.08,s.z-sn*.6,s.v*Math.cos(s.h)*.35-sn*sd*2.6+R(),1.6+Math.random()*2.4,s.v*sn*.35+Math.cos(s.h)*sd*2.6+R(),Math.random()<.25?.3:.05,.8)}
     if(was>LIP&&s.z<=LIP&&!s.paddle){s.z=LIP+.01;const vy=-Math.sin(s.h)*s.v*1.05*(.3+.14*H)+.7,turnBack=()=>s.h=wrap(s.dir>0?.5:Math.PI-.5);
-      if(inside)turnBack();
+      if(roof)turnBack();
       else if(vy>4.4)takeoff(Math.min(vy,17),true);
       else if(w!==null&&Math.sin(w)<-.3){s.mode='slide';s.slide=0;s.bal=R()<0?-.12:.12}
       else turnBack()}
     else if(was<=LIP&&s.z>LIP&&!s.paddle){say('Drop in!',.9);s.v=Math.min(30,s.v+3);s.safe=.6}
     else if(keys.hop&&fresh.hop&&!s.paddle){fresh.hop=false;takeoff(6.2+s.v*.12,false)}
+    if(s.mode==='ride'&&inside&&!s.paddle){const a=LIP+H*(s.w.giant?1.2:.92),b=LIP+H*(s.w.giant?2.05:1.75);if(s.z>a&&s.z<b)s.z+=(s.z<(a+b)/2||s.inTube>0?-1:1)*Math.min(12*dt,Math.abs(s.z-(s.z<(a+b)/2||s.inTube>0?a:b)))}   // never ride inside the falling water
     if(s.mode==='ride'&&inside&&s.safe<=0){
       if(u>.93&&Math.sin(s.h)<.1&&!s.paddle)wipe('The lip got you');
       else if(u>shelter){if(!s.inTube)snd.play('barrel');s.inTube+=dt;s.comboT=Math.max(s.comboT,3);say('In the barrel '+s.inTube.toFixed(1)+'s',.15)}}
-    if(!(inside&&u>shelter)&&s.inTube>0){if(s.inTube>.4)award(['Barrel Ride'],200+Math.round(s.inTube*500));s.inTube=0}
+    if(!(inside&&u>shelter)&&s.inTube>0){if(s.inTube>.4)award(['Barrel Ride'],200+Math.round(s.inTube*300));s.inTube=0}
   }else if(s.mode==='slide'){
     const lr=(keys.right?1:0)-(keys.left?1:0),w=wish();s.slide+=dt;s.bal+=(s.bal*1.5+(s.bal<0?-.1:.1))*dt+lr*1.6*dt;
     s.h=wrap(s.h+wrap((s.dir>0?0:Math.PI)-s.h)*ease(8,dt));s.x+=s.dir*s.v*dt;s.v+=(13-s.v)*.5*dt;s.z=LIP+.01;if(Math.random()<.7)drop(s.x-s.dir*.6,s.y,s.z,-s.dir*2,2+Math.random()*2,R(1.5),.06);
     const done=()=>{award(['Lip Slide'],100+Math.round(s.slide*350));s.mode='ride';s.z=LIP+.2;s.h=s.dir>0?.7:Math.PI-.7;s.safe=.8};
-    if(inside)done();else if(Math.abs(s.bal)>1)wipe('Lost your balance');else if(!keys.up&&!(w!==null&&Math.sin(w)<-.3))done();
+    if(roof)done();else if(Math.abs(s.bal)>1)wipe('Lost your balance');else if(!keys.up&&!(w!==null&&Math.sin(w)<-.3))done();
   }else if(s.mode==='air'){
     s.air+=dt;const d=k=>fresh[k]&&keys[k]?1:0,sp=d('left')-d('right'),fl=d('down')-d('up');
     s.spinV+=(sp*430-s.spinV)*ease(sp?9:7,dt);s.flipV+=(fl*390-s.flipV)*ease(fl?9:7,dt);s.spin+=s.spinV*dt;s.flip+=s.flipV*dt;
@@ -295,12 +304,12 @@ function pose(dt){
 function shoot(dt){
   const g=sf&&sf.S.rag||0,pl=g?sf.doll.p.pelvis:null,fx=g?lerp(s.x,pl.x,g):s.x,fz=g?lerp(s.z,pl.z,g):s.z;   // follow her body, not the board, in a wipeout
   const pr=(keys.camR?1:0)-(keys.camL?1:0);if(s.on)cam.yaw=wrap(cam.yaw+pr*1.9*dt);
-  cam.side+=(-.5*s.dir-cam.side)*ease(1.6,dt);cam.tube+=((s.inTube>0?1:0)-cam.tube)*ease(3,dt);cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
+  cam.side+=(-.5*s.dir-cam.side)*ease(1.6,dt);{const u=(s.z-s.w.z)/s.H;cam.tube+=((s.inTube>0||s.on&&s.mode!=='air'&&s.w.h>3.2&&u>-.1&&u<1.3&&fold(s.x)>.3?1:0)-cam.tube)*ease(3,dt)};cam.big+=((s.H-4.6)*.45-cam.big)*ease(1.5,dt);cam.air+=((s.mode==='air'?Math.max(0,s.y-surf(s.x,s.z)):0)-cam.air)*ease(4,dt);
   cam.y+=(s.y-cam.y)*ease(s.mode==='air'?9:7,dt);
   const yaw=cam.yaw+cam.side*(1-Math.min(1,Math.abs(cam.yaw))),d=cam.dist*(camera.aspect<1?1.15:1)+cam.air*.45+Math.max(-1,cam.big)+clamp((s.v-14)*.09,0,1.4),cp=Math.cos(cam.pitch);
   const off=V(Math.sin(yaw)*cp*d,Math.sin(cam.pitch)*d+.9,Math.cos(yaw)*cp*d);
   // inside a barrel: tuck in behind her and look down the line
-  off.lerp(V(-s.dir*3.7,.75,1.0).multiplyScalar(clamp(s.H/5.5,1,1.45)),cam.tube);cam.off.lerp(off,ease(10,dt));
+  {const t=V(-s.dir*3.7,.75,1.0).multiplyScalar(clamp(s.H/5.5,1,1.45));t.z=Math.min(t.z,s.w.z+s.H*(s.w.giant?.8:.62)-s.z);off.lerp(t,cam.tube)}cam.off.lerp(off,ease(10,dt));
   camera.position.set(fx,cam.y,fz).add(cam.off);
   // stay above the water and keep any crest from coming between her and the camera
   const c=camera.position,ry=cam.y+1.2;let need=surf(c.x,c.z)+.5;
@@ -315,13 +324,14 @@ function draw(dt){
   {const st=Math.floor(s.on&&look.prone>.8&&s.mode==='ride'&&wish()!==null?S0()/Math.PI:0);if(st!==strokeN&&st)snd.play('stroke',st%2?.35:-.35);strokeN=st}
   snd.update({on:s.on,v:s.v,H:s.H,turn:s.turn,ride:s.on&&s.mode==='ride'&&!s.paddle,slide:s.mode==='slide',air:s.mode==='air',barrel:s.inTube>0,under:s.mode==='wipe'&&s.wipe>1.1&&s.wipe<WIPE-.15,combo:s.comboT>0?s.combo:0,
     near:clamp(1.15-Math.abs(s.z-s.w.z)/(s.H*2.6+6),.12,1)});
-  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&s.w.h>3.2&&Math.abs(s.tubeX-s.x)<170;
-  {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;tube.scale.x=w.giant?1.9:1;
+  placeSea();tube.position.x=s.tubeX;tube.visible=s.on&&s.tubeW===s.w.i&&s.w.h>3.2&&Math.abs(s.tubeX-s.x)<230;
+  {const w=s.w;const u=tube.material.uniforms;u.wv.value.set(w.z,w.h,w.ph,0);u.vary.value=w.vary;u.big.value=w.giant?1:0;u.grow.value=s.grow*s.grow*(3-2*s.grow);boilMat.uniforms.k.value=smoothstep(s.grow,.75,1);
    const reach=w.giant?1.26:.98,b=boilMat.uniforms;boil.visible=tube.visible;boil.position.x=s.tubeX;boil.scale.x=tube.scale.x;b.wv.value.copy(u.wv.value);b.vary.value=w.vary;b.z0.value=w.z;b.reach.value=reach;
-   uni.crash.value.set(s.tubeX,TUBE/2*tube.scale.x-3,w.z+size(w,s.x)*reach,tube.visible?1:0)}
+   uni.folded.value.set(s.tubeX,TUBE/2*tube.scale.x,w.z,tube.visible?smoothstep(s.grow,.1,.7):0);
+   uni.crash.value.set(s.tubeX,LAND*tube.scale.x,w.z+size(w,s.x)*reach,tube.visible?smoothstep(s.grow,.75,1):0)}
   uni.rider.value.set(s.x,s.y,s.z,s.mode==='wipe'?9:Math.max(0,s.y-surf(s.x,s.z)));
-  if(tube.visible&&Math.abs(s.tubeX-s.x)<80){const g=s.w.giant,k=s.H/5,n=(g?34:20)*Math.min(1.5,dt*60);                 // the lip detonates: jets, droplets, and rolling mist
-    for(let i=0;i<n;i++){const x=clamp(s.x+R(26),s.tubeX-(TUBE/2-7)*tube.scale.x,s.tubeX+(TUBE/2-7)*tube.scale.x),z=s.w.z+size(s.w,x)*(g?1.26:.98),t=i%8;
+  if(tube.visible&&s.grow>.8&&Math.abs(s.tubeX-s.x)<LAND*tube.scale.x+26){const g=s.w.giant,k=s.H/5,n=(g?34:20)*Math.min(1.5,dt*60);                 // the lip detonates: jets, droplets, and rolling mist
+    for(let i=0;i<n;i++){const x=clamp(s.x+R(26),s.tubeX-LAND*tube.scale.x,s.tubeX+LAND*tube.scale.x),z=s.w.z+size(s.w,x)*(g?1.26:.98)+(i%2?0:3.6*k),t=i%8;
       if(t===0)drop(x,.5,z+.6+R(.5),R(1.2),1.8+Math.random()*2.6*k,1+Math.random()*2.6,.65+Math.random()*.5*k,1.2);
       else if(t<4)drop(x+R(.2),.4+Math.random()*1.1*k,z+.4+Math.random()*2*k,R(1.6),(2+Math.random()*4.5)*Math.sqrt(k),1.2+Math.random()*3.4,.05+Math.random()*.07,1.1);
       else drop(x,.3,z+R(.6),R(2),1+Math.random()*3,Math.random()<.2?-Math.random()*1.4:Math.random()*3.6,.04+Math.random()*.05,.8)}}
@@ -344,4 +354,4 @@ let last=performance.now(),slow=0;
 renderer.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);
   if(!lip.hold){slow=lerp(slow,now-last,.03);if(slow>30&&renderer.getPixelRatio()>.8&&now>4000){renderer.setPixelRatio(renderer.getPixelRatio()*.8);slow=16}   // keep it smooth on slower machines
     tick(dt);renderer.render(scene,camera)}last=now});
-const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,snd,wave,surf,get surfer(){return sf},ready:()=>!!sf};
+const lip=window.lip={get s(){return s},cam,keys,press,tick,hold:false,render:()=>renderer.render(scene,camera),camera,others,birds,snd,wave,surf,fold,get surfer(){return sf},ready:()=>!!sf};
